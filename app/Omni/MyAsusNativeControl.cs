@@ -926,18 +926,33 @@ namespace GHelper.Omni
             try
             {
                 string dir = Path.GetDirectoryName(exe) ?? "";
-                string psCmd = $"$env:Path = '{dir};' + $env:Path; Write-Host '=== rclone Cloud Sync CLI ===' -ForegroundColor Cyan; & '{exe}' version | Select-Object -First 2; Write-Host ''; Write-Host 'Remotes terkonfigurasi:' -ForegroundColor Yellow; $r = & '{exe}' listremotes; if ($r) {{ $r }} else {{ Write-Host '  (belum ada remote - ketik: rclone config)' -ForegroundColor DarkGray }}; Write-Host ''; Write-Host 'Perintah cepat: rclone config | rclone sync | rclone rcd --rc-web-gui' -ForegroundColor Green";
+                string safeDir = dir.Replace("'", "''");
+                string safeExe = exe.Replace("'", "''");
+                string psScript = string.Join("\n", new[]
+                {
+                    $"$env:Path = '{safeDir};' + $env:Path",
+                    "Write-Host '=== rclone Cloud Sync CLI ===' -ForegroundColor Cyan",
+                    $"& '{safeExe}' version | Select-Object -First 2",
+                    "Write-Host ''",
+                    "Write-Host 'Remotes terkonfigurasi:' -ForegroundColor Yellow",
+                    $"$r = & '{safeExe}' listremotes",
+                    "if ($r) { $r } else { Write-Host '  (belum ada remote - ketik: rclone config)' -ForegroundColor DarkGray }",
+                    "Write-Host ''",
+                    "Write-Host 'Perintah cepat: rclone config | rclone sync | rclone rcd --rc-web-gui' -ForegroundColor Green",
+                });
+                string b64 = Convert.ToBase64String(System.Text.Encoding.Unicode.GetBytes(psScript));
+
                 var wt = FindOnPath("wt.exe");
                 if (!string.IsNullOrEmpty(wt))
                 {
-                    Process.Start(new ProcessStartInfo(wt, $"--title \"rclone CLI\" powershell.exe -NoExit -Command \"{psCmd}\"")
+                    Process.Start(new ProcessStartInfo(wt, $"--title \"rclone CLI\" -- powershell.exe -NoLogo -NoExit -EncodedCommand {b64}")
                     {
                         UseShellExecute = true,
                     });
                 }
                 else
                 {
-                    Process.Start(new ProcessStartInfo("powershell.exe", $"-NoExit -Command \"{psCmd}\"")
+                    Process.Start(new ProcessStartInfo("powershell.exe", $"-NoLogo -NoExit -EncodedCommand {b64}")
                     {
                         UseShellExecute = true,
                     });

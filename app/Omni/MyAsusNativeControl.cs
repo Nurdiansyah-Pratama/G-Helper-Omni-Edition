@@ -1063,6 +1063,54 @@ namespace GHelper.Omni
             catch (Exception ex) { Logger.WriteLine("OpenTaskManager: " + ex.Message); }
         }
 
+        public static string? FindYaziExe()
+        {
+            string local = Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData);
+            string wingetRoot = Path.Combine(local, "Microsoft", "WinGet", "Packages", "sxyazi.yazi_Microsoft.Winget.Source_8wekyb3d8bbwe");
+            try
+            {
+                if (Directory.Exists(wingetRoot))
+                {
+                    foreach (var f in Directory.EnumerateFiles(wingetRoot, "yazi.exe", SearchOption.AllDirectories))
+                        return f;
+                }
+            }
+            catch { }
+            string prog = Path.Combine(local, "Programs", "Yazi", "yazi.exe");
+            if (File.Exists(prog)) return prog;
+            return FindOnPath("yazi.exe");
+        }
+
+        public static bool LaunchYazi(string? startDir = null)
+        {
+            var exe = FindYaziExe();
+            if (string.IsNullOrEmpty(exe)) return false;
+            try
+            {
+                string targetDir = !string.IsNullOrWhiteSpace(startDir) && Directory.Exists(startDir)
+                    ? startDir
+                    : Environment.GetFolderPath(Environment.SpecialFolder.UserProfile);
+                var wt = FindOnPath("wt.exe");
+                if (!string.IsNullOrEmpty(wt))
+                {
+                    Process.Start(new ProcessStartInfo(wt, $"--title \"Yazi File Manager\" -d \"{targetDir}\" \"{exe}\"")
+                    {
+                        UseShellExecute = true,
+                    });
+                }
+                else
+                {
+                    Process.Start(new ProcessStartInfo(exe)
+                    {
+                        WorkingDirectory = targetDir,
+                        UseShellExecute = true,
+                    });
+                }
+                return true;
+            }
+            catch (Exception ex) { Logger.WriteLine("LaunchYazi: " + ex.Message); return false; }
+        }
+
         public static string? FindConcatExe()
         {
             string local = Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData);

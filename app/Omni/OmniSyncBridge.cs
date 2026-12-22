@@ -272,6 +272,10 @@ namespace GHelper.Omni
                         {
                             MyAsusNativeControl.LaunchFigCraft();
                         }
+                        else if (body.Contains("open_yazi", StringComparison.OrdinalIgnoreCase))
+                        {
+                            MyAsusNativeControl.LaunchYazi();
+                        }
                         respJson = "{\"ok\":true}";
                     }
                     else

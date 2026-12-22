@@ -41,6 +41,7 @@ namespace GHelper.Omni
         private readonly RButton _btnToolYogurt = new();
         private readonly RButton _btnToolSysInformer = new();
         private readonly RButton _btnToolCrystalDisk = new();
+        private readonly RButton _btnToolYazi = new();
         private readonly RButton _btnToolBottom = new();
         private readonly RButton _btnToolRclone = new();
         private readonly Label _lblToolsInfo = new();
@@ -293,7 +294,7 @@ namespace GHelper.Omni
         {
             var card = CreateAccentCard(
                 "Custom Apps & System Tools (AI Operator)",
-                "Concat (Video MCP), FigCraft (UI MCP), Yogurt, SysInformer, CrystalDiskInfo, btm & rclone — bisa dikontrol via Omni Chat.",
+                "Concat (Video MCP), FigCraft (UI MCP), Yogurt, SysInformer, CrystalDisk, Yazi, btm & rclone — kontrol via Omni Chat.",
                 Color.FromArgb(244, 114, 182),
                 out var body);
 
@@ -315,12 +316,14 @@ namespace GHelper.Omni
             row1.Controls.Add(_btnToolCrystalDisk, 2, 0);
             AddDockedTop(body, row1);
 
-            var row2 = MakeEqualGrid(2, S(40), topMargin: S(8));
-            ConfigureButton(_btnToolBottom, "bottom (btm) Monitor", AccentGreen);
-            ConfigureButton(_btnToolRclone, "rclone Cloud Sync CLI", AccentAmber);
-            SetRowButtonMargins(_btnToolBottom, _btnToolRclone);
-            row2.Controls.Add(_btnToolBottom, 0, 0);
-            row2.Controls.Add(_btnToolRclone, 1, 0);
+            var row2 = MakeEqualGrid(3, S(40), topMargin: S(8));
+            ConfigureButton(_btnToolYazi, "Yazi File Manager", Color.FromArgb(250, 204, 21));
+            ConfigureButton(_btnToolBottom, "bottom (btm)", AccentGreen);
+            ConfigureButton(_btnToolRclone, "rclone CLI", AccentAmber);
+            SetRowButtonMargins(_btnToolYazi, _btnToolBottom, _btnToolRclone);
+            row2.Controls.Add(_btnToolYazi, 0, 0);
+            row2.Controls.Add(_btnToolBottom, 1, 0);
+            row2.Controls.Add(_btnToolRclone, 2, 0);
             AddDockedTop(body, row2);
 
             _lblToolsInfo.UseMnemonic = false;
@@ -907,6 +910,7 @@ namespace GHelper.Omni
                 MyAsusNativeControl.LaunchCrystalDiskInfo();
                 Task.Delay(800).ContinueWith(_ => OmniSyncBridge.RefreshLiveAppStatusesNow(forceUi: true));
             };
+            _btnToolYazi.Click += (_, _) => MyAsusNativeControl.LaunchYazi();
             _btnToolBottom.Click += (_, _) => MyAsusNativeControl.LaunchBottom();
             _btnToolRclone.Click += (_, _) => MyAsusNativeControl.LaunchRcloneTerminal();
 
@@ -1097,12 +1101,14 @@ namespace GHelper.Omni
                 _btnToolCrystalDisk.Activated = cdiRun;
                 _btnToolCrystalDisk.Text = cdiRun ? "CrystalDisk ● Aktif" : (cdiInst ? "CrystalDiskInfo" : "CrystalDisk (N/A)");
 
+                bool yaziInst = MyAsusNativeControl.FindYaziExe() != null;
                 bool btmInst = MyAsusNativeControl.FindBottomExe() != null;
                 bool rcInst = MyAsusNativeControl.FindRcloneExe() != null;
+                _btnToolYazi.Enabled = yaziInst;
                 _btnToolBottom.Enabled = btmInst;
                 _btnToolRclone.Enabled = rcInst;
 
-                _lblToolsInfo.Text = $"Terdeteksi: Concat {(cctInst ? "✓" : "✗")} · FigCraft {(fgcInst ? "✓" : "✗")} · Yogurt {(yogInst ? "✓" : "✗")} · SysInfo {(sysInst ? "✓" : "✗")} · CrystalDisk {(cdiInst ? "✓" : "✗")} · btm {(btmInst ? "✓" : "✗")} · rclone {(rcInst ? "✓" : "✗")}";
+                _lblToolsInfo.Text = $"Terdeteksi: Concat {(cctInst ? "✓" : "✗")} · FigCraft {(fgcInst ? "✓" : "✗")} · Yogurt {(yogInst ? "✓" : "✗")} · SysInfo {(sysInst ? "✓" : "✗")} · DiskInfo {(cdiInst ? "✓" : "✗")} · Yazi {(yaziInst ? "✓" : "✗")} · btm {(btmInst ? "✓" : "✗")} · rclone {(rcInst ? "✓" : "✗")}";
 
                 var snap = MyAsusNativeControl.BuildSnapshot();
 

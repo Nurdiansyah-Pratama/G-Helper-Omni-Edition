@@ -81,9 +81,9 @@ namespace GHelper
         private RButton buttonToolSysInformer = default!;
         private RButton buttonToolCrystalDisk = default!;
         private RButton buttonToolBottom = default!;
+        private RButton buttonToolYazi = default!;
         private RButton buttonToolRclone = default!;
         private RButton buttonToolTaskMgr = default!;
-        private RButton buttonToolAiOperator = default!;
         private int _baseFormWidth = 0;
 
         static long lastRefresh;
@@ -650,9 +650,9 @@ namespace GHelper
             buttonToolSysInformer = MakeBtn("Sys Informer", Color.FromArgb(58, 174, 239));
             buttonToolCrystalDisk = MakeBtn("CrystalDisk", Color.FromArgb(34, 211, 238));
             buttonToolBottom = MakeBtn("bottom (btm)", Color.FromArgb(16, 185, 129));
+            buttonToolYazi = MakeBtn("Yazi (Files)", Color.FromArgb(250, 204, 21));
             buttonToolRclone = MakeBtn("rclone CLI", Color.FromArgb(245, 158, 11));
             buttonToolTaskMgr = MakeBtn("Task Manager", colorGray);
-            buttonToolAiOperator = MakeBtn("AI Operator", colorEco);
 
             buttonToolConcat.Click += (_, _) =>
             {
@@ -680,9 +680,9 @@ namespace GHelper
                 Task.Delay(800).ContinueWith(_ => OmniSyncBridge.RefreshLiveAppStatusesNow(forceUi: true));
             };
             buttonToolBottom.Click += (_, _) => MyAsusNativeControl.LaunchBottom();
+            buttonToolYazi.Click += (_, _) => MyAsusNativeControl.LaunchYazi();
             buttonToolRclone.Click += (_, _) => MyAsusNativeControl.LaunchRcloneTerminal();
             buttonToolTaskMgr.Click += (_, _) => MyAsusNativeControl.OpenTaskManager();
-            buttonToolAiOperator.Click += (_, _) => OmniSyncBridge.SendActionToOmni("open_omni_chat");
 
             tableTools.Controls.Add(buttonToolConcat, 0, 0);
             tableTools.Controls.Add(buttonToolFigCraft, 1, 0);
@@ -690,9 +690,9 @@ namespace GHelper
             tableTools.Controls.Add(buttonToolSysInformer, 0, 1);
             tableTools.Controls.Add(buttonToolCrystalDisk, 1, 1);
             tableTools.Controls.Add(buttonToolBottom, 2, 1);
-            tableTools.Controls.Add(buttonToolRclone, 0, 2);
-            tableTools.Controls.Add(buttonToolTaskMgr, 1, 2);
-            tableTools.Controls.Add(buttonToolAiOperator, 2, 2);
+            tableTools.Controls.Add(buttonToolYazi, 0, 2);
+            tableTools.Controls.Add(buttonToolRclone, 1, 2);
+            tableTools.Controls.Add(buttonToolTaskMgr, 2, 2);
 
             panelToolsQuick.Controls.Add(tableTools);
             panelToolsQuick.Controls.Add(toolsTitlePanel);

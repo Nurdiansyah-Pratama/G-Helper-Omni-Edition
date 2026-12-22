@@ -33,12 +33,8 @@ namespace GHelper.Omni
         private static System.Timers.Timer? _processWatchTimer;
         private static long _revision = 1;
         private static volatile bool _suppressOutbound = false;
-        private static volatile bool _lastAiCameraRunning = false;
-        private static volatile bool _lastYogurtRunning = false;
-        private static volatile bool _lastSysInformerRunning = false;
-        private static volatile bool _lastCrystalDiskRunning = false;
-        private static volatile bool _lastConcatRunning = false;
-        private static volatile bool _lastFigCraftRunning = false;
+        private static uint _lastTrackedMask = 0;
+        public static uint CurrentTrackedMask => _lastTrackedMask;
 
         public static string ControlMode { get; private set; } = AppConfig.GetString("omni_control_mode", "auto") == "manual" ? "manual" : "auto";
         public static bool OmniConnected { get; private set; } = false;
@@ -71,15 +67,42 @@ namespace GHelper.Omni
             _heartbeatTimer.Elapsed += async (_, _) => await PingOmniAsync();
             _heartbeatTimer.Start();
 
-            _lastAiCameraRunning = MyAsusNativeControl.IsAiStudioCameraRunning();
-            _lastYogurtRunning = MyAsusNativeControl.IsYogurtRunning();
-            _lastSysInformerRunning = MyAsusNativeControl.IsSystemInformerRunning();
-            _lastCrystalDiskRunning = MyAsusNativeControl.IsCrystalDiskInfoRunning();
-            _lastConcatRunning = MyAsusNativeControl.IsConcatRunning();
-            _lastFigCraftRunning = MyAsusNativeControl.IsFigCraftRunning();
-            _processWatchTimer = new System.Timers.Timer(1000);
-            _processWatchTimer.Elapsed += (_, _) => RefreshLiveAppStatusesNow(forceUi: false);
+            _lastTrackedMask = ScanAllTrackedAppsMask();
+            _processWatchTimer = new System.Timers.Timer(2000);
+            _processWatchTimer.Elapsed += (_, _) =>
+            {
+                bool uiVisible = (Program.settingsForm?.Visible ?? false)
+                    || (Program.settingsForm?.myAsusSuiteForm?.Visible ?? false);
+                double wantInterval = uiVisible ? 1500 : 4000;
+                if (_processWatchTimer != null && Math.Abs(_processWatchTimer.Interval - wantInterval) > 100)
+                {
+                    _processWatchTimer.Interval = wantInterval;
+                }
+                RefreshLiveAppStatusesNow(forceUi: false);
+            };
             _processWatchTimer.Start();
+
+            // Trim startup working set cleanly once initial UI settles in background
+            Task.Delay(4000).ContinueWith(_ =>
+            {
+                bool uiVisible = (Program.settingsForm?.Visible ?? false)
+                    || (Program.settingsForm?.myAsusSuiteForm?.Visible ?? false);
+                if (!uiVisible) NativeRustCore.TrimIdleMemory();
+            });
+        }
+
+        private static uint ScanAllTrackedAppsMask()
+        {
+            if (NativeRustCore.TryScanTrackedApps(out uint mask)) return mask;
+            uint m = 0;
+            if (MyAsusNativeControl.IsAiStudioCameraRunning()) m |= NativeRustCore.FlagAiCamera;
+            if (MyAsusNativeControl.IsYogurtRunning()) m |= NativeRustCore.FlagYogurt;
+            if (MyAsusNativeControl.IsSystemInformerRunning()) m |= NativeRustCore.FlagSysInformer;
+            if (MyAsusNativeControl.IsCrystalDiskInfoRunning()) m |= NativeRustCore.FlagCrystalDisk;
+            if (MyAsusNativeControl.IsConcatRunning()) m |= NativeRustCore.FlagConcat;
+            if (MyAsusNativeControl.IsFigCraftRunning()) m |= NativeRustCore.FlagFigCraft;
+            if (MyAsusNativeControl.IsPcManagerRunning()) m |= NativeRustCore.FlagPcManager;
+            return m;
         }
 
         public static void Stop()
@@ -101,27 +124,12 @@ namespace GHelper.Omni
 
         public static void RefreshLiveAppStatusesNow(bool forceUi = false, bool forcePushToOmni = false)
         {
-            bool cam = MyAsusNativeControl.IsAiStudioCameraRunning();
-            bool yog = MyAsusNativeControl.IsYogurtRunning();
-            bool sys = MyAsusNativeControl.IsSystemInformerRunning();
-            bool cdi = MyAsusNativeControl.IsCrystalDiskInfoRunning();
-            bool cct = MyAsusNativeControl.IsConcatRunning();
-            bool fgc = MyAsusNativeControl.IsFigCraftRunning();
+            uint nextMask = ScanAllTrackedAppsMask();
+            uint prevMask = _lastTrackedMask;
+            _lastTrackedMask = nextMask;
 
-            bool camChanged = cam != _lastAiCameraRunning;
-            bool anyChanged = camChanged
-                || yog != _lastYogurtRunning
-                || sys != _lastSysInformerRunning
-                || cdi != _lastCrystalDiskRunning
-                || cct != _lastConcatRunning
-                || fgc != _lastFigCraftRunning;
-
-            _lastAiCameraRunning = cam;
-            _lastYogurtRunning = yog;
-            _lastSysInformerRunning = sys;
-            _lastCrystalDiskRunning = cdi;
-            _lastConcatRunning = cct;
-            _lastFigCraftRunning = fgc;
+            bool camChanged = (nextMask & NativeRustCore.FlagAiCamera) != (prevMask & NativeRustCore.FlagAiCamera);
+            bool anyChanged = nextMask != prevMask;
 
             if (anyChanged || forceUi)
             {

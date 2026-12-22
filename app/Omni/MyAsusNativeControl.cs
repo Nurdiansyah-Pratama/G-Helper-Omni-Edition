@@ -326,75 +326,16 @@ namespace GHelper.Omni
 
         public static bool IsAiStudioCameraRunning()
         {
-            Process[]? procs = null;
-            try
-            {
-                procs = Process.GetProcessesByName("AI_Studio_Camera");
-                foreach (var p in procs)
-                {
-                    try
-                    {
-                        if (!p.HasExited) return true;
-                    }
-                    catch
-                    {
-                        return true;
-                    }
-                }
-                return false;
-            }
-            catch
-            {
-                return false;
-            }
-            finally
-            {
-                if (procs != null)
-                {
-                    foreach (var p in procs)
-                    {
-                        try { p.Dispose(); } catch { }
-                    }
-                }
-            }
+            if (NativeRustCore.TryScanTrackedApps(out uint mask))
+                return (mask & NativeRustCore.FlagAiCamera) != 0;
+            return IsProcessRunningAny("AI_Studio_Camera");
         }
 
         private static bool FocusExistingAiStudioCamera()
         {
-            Process[]? procs = null;
-            try
-            {
-                procs = Process.GetProcessesByName("AI_Studio_Camera");
-                foreach (var p in procs)
-                {
-                    try
-                    {
-                        if (p.HasExited) continue;
-                        if (p.MainWindowHandle != IntPtr.Zero)
-                        {
-                            ShowWindow(p.MainWindowHandle, SW_RESTORE);
-                            SetForegroundWindow(p.MainWindowHandle);
-                        }
-                        return true;
-                    }
-                    catch { }
-                }
-                return false;
-            }
-            catch
-            {
-                return false;
-            }
-            finally
-            {
-                if (procs != null)
-                {
-                    foreach (var p in procs)
-                    {
-                        try { p.Dispose(); } catch { }
-                    }
-                }
-            }
+            if (NativeRustCore.IsAvailable)
+                return NativeRustCore.TryFocusProcessWindow("ai_studio_camera");
+            return FocusProcessWindowAny("AI_Studio_Camera");
         }
 
         public static bool LaunchAiStudioCamera()
@@ -583,22 +524,9 @@ namespace GHelper.Omni
 
         public static bool IsPcManagerRunning()
         {
-            foreach (var name in new[] { "MSPCManager", "MSPCManagerService", "MSPCManagerCore" })
-            {
-                Process[]? procs = null;
-                try
-                {
-                    procs = Process.GetProcessesByName(name);
-                    if (procs.Length > 0) return true;
-                }
-                catch { }
-                finally
-                {
-                    if (procs != null)
-                        foreach (var p in procs) { try { p.Dispose(); } catch { } }
-                }
-            }
-            return false;
+            if (NativeRustCore.TryScanTrackedApps(out uint mask))
+                return (mask & NativeRustCore.FlagPcManager) != 0;
+            return IsProcessRunningAny("MSPCManager", "MSPCManagerService", "MSPCManagerCore");
         }
 
         public static bool OpenPcManager()
@@ -628,6 +556,10 @@ namespace GHelper.Omni
 
         public static (int UsedPct, long AvailableMb) GetMemoryUsage()
         {
+            if (NativeRustCore.TryGetMemoryInfo(out var info))
+            {
+                return (info.UsedPct, info.AvailableMb);
+            }
             var mem = new MEMORYSTATUSEX { dwLength = (uint)Marshal.SizeOf<MEMORYSTATUSEX>() };
             if (GlobalMemoryStatusEx(ref mem))
             {
@@ -638,6 +570,10 @@ namespace GHelper.Omni
 
         public static (double Mb, int Files) GetTempJunkStats()
         {
+            if (NativeRustCore.TryScanTempStats(out var st))
+            {
+                return (Math.Round(st.TotalBytes / (1024.0 * 1024.0), 1), st.FileCount);
+            }
             long bytes = 0;
             int files = 0;
             try
@@ -680,6 +616,29 @@ namespace GHelper.Omni
 
         public static PcBoostStateDto RunPcBoost(string triggeredBy = "ghelper")
         {
+            if (NativeRustCore.TryRunPcBoost(out var rr))
+            {
+                bool pcmInst = IsPcManagerInstalled();
+                bool pcmRun = rr.PcManagerRunning != 0;
+                double tempMb = Math.Round(rr.TempCleanedBytes / (1024.0 * 1024.0), 1);
+                string src = triggeredBy == "omni" ? "Omni" : triggeredBy == "chat" ? "Omni Chat" : "G-Helper Rust";
+                string rMsg = $"⚡ PC Boost selesai ({src}): RAM {rr.RamBeforePct}% → {rr.RamAfterPct}% (+{rr.RamFreedMb} MB bebas, {rr.TrimmedProcesses} proses) · Temp -{tempMb:0.0} MB ({rr.TempFilesDeleted} item).";
+                return new PcBoostStateDto
+                {
+                    RamBeforePct = rr.RamBeforePct,
+                    RamAfterPct = rr.RamAfterPct,
+                    RamFreedMb = rr.RamFreedMb,
+                    TempCleanedMb = tempMb,
+                    TempFilesDeleted = rr.TempFilesDeleted,
+                    TrimmedProcesses = rr.TrimmedProcesses,
+                    PcManagerInstalled = pcmInst,
+                    PcManagerRunning = pcmRun,
+                    TriggeredBy = triggeredBy,
+                    BoostedAt = DateTime.UtcNow.ToString("o"),
+                    Message = rMsg,
+                };
+            }
+
             var (ramBeforePct, availBeforeMb) = GetMemoryUsage();
 
             int trimmed = 0;
@@ -828,6 +787,7 @@ namespace GHelper.Omni
 
         private static bool FocusProcessWindowAny(params string[] names)
         {
+            if (NativeRustCore.TryFocusProcessWindow(names)) return true;
             foreach (var name in names)
             {
                 Process[]? procs = null;
@@ -871,7 +831,8 @@ namespace GHelper.Omni
             return candidates.FirstOrDefault(File.Exists);
         }
 
-        public static bool IsYogurtRunning() => IsProcessRunningAny("Yogurt");
+        public static bool IsYogurtRunning()
+            => NativeRustCore.TryScanTrackedApps(out uint m) ? (m & NativeRustCore.FlagYogurt) != 0 : IsProcessRunningAny("Yogurt");
 
         public static bool LaunchYogurt()
         {
@@ -999,7 +960,8 @@ namespace GHelper.Omni
             return candidates.FirstOrDefault(File.Exists);
         }
 
-        public static bool IsCrystalDiskInfoRunning() => IsProcessRunningAny("DiskInfo64", "DiskInfo64A", "DiskInfo32");
+        public static bool IsCrystalDiskInfoRunning()
+            => NativeRustCore.TryScanTrackedApps(out uint m) ? (m & NativeRustCore.FlagCrystalDisk) != 0 : IsProcessRunningAny("DiskInfo64", "DiskInfo64A", "DiskInfo32");
 
         public static bool LaunchCrystalDiskInfo()
         {
@@ -1034,7 +996,8 @@ namespace GHelper.Omni
             return candidates.FirstOrDefault(File.Exists);
         }
 
-        public static bool IsSystemInformerRunning() => IsProcessRunningAny("SystemInformer");
+        public static bool IsSystemInformerRunning()
+            => NativeRustCore.TryScanTrackedApps(out uint m) ? (m & NativeRustCore.FlagSysInformer) != 0 : IsProcessRunningAny("SystemInformer");
 
         public static bool LaunchSystemInformer()
         {
@@ -1123,7 +1086,8 @@ namespace GHelper.Omni
             return candidates.FirstOrDefault(File.Exists);
         }
 
-        public static bool IsConcatRunning() => IsProcessRunningAny("concat", "Concat");
+        public static bool IsConcatRunning()
+            => NativeRustCore.TryScanTrackedApps(out uint m) ? (m & NativeRustCore.FlagConcat) != 0 : IsProcessRunningAny("concat", "Concat");
 
         public static bool LaunchConcat()
         {
@@ -1178,7 +1142,8 @@ namespace GHelper.Omni
             return File.Exists(pf) ? pf : null;
         }
 
-        public static bool IsFigCraftRunning() => IsProcessRunningAny("figcraft", "FigCraft");
+        public static bool IsFigCraftRunning()
+            => NativeRustCore.TryScanTrackedApps(out uint m) ? (m & NativeRustCore.FlagFigCraft) != 0 : IsProcessRunningAny("figcraft", "FigCraft");
 
         public static bool LaunchFigCraft()
         {

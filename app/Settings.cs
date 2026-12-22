@@ -811,7 +811,9 @@ namespace GHelper
             buttonOmniAuto.Activated = !isManual;
             buttonOmniManual.Activated = isManual;
 
-            bool camRunning = MyAsusNativeControl.IsAiStudioCameraRunning();
+            uint mask = NativeRustCore.TryScanTrackedApps(out uint liveMask) ? liveMask : OmniSyncBridge.CurrentTrackedMask;
+
+            bool camRunning = (mask & NativeRustCore.FlagAiCamera) != 0;
             buttonAiStudioCam.Activated = camRunning;
             buttonAiStudioCam.Text = camRunning ? "AI Cam ● ON" : "AI Studio Cam";
 
@@ -838,7 +840,7 @@ namespace GHelper
                         : $"Boost · {ramPct}%";
                 }
 
-                bool pcmRunning = MyAsusNativeControl.IsPcManagerRunning();
+                bool pcmRunning = (mask & NativeRustCore.FlagPcManager) != 0;
                 buttonPcManager.Activated = pcmRunning;
                 buttonPcManager.Text = pcmRunning ? "PC Mgr ● ON" : "PC Manager";
             }
@@ -882,25 +884,25 @@ namespace GHelper
 
             if (buttonToolYogurt != null)
             {
-                bool cctOn = MyAsusNativeControl.IsConcatRunning();
+                bool cctOn = (mask & NativeRustCore.FlagConcat) != 0;
                 bool cctInst = MyAsusNativeControl.FindConcatExe() != null;
                 buttonToolConcat.Activated = cctOn;
                 buttonToolConcat.Text = cctOn ? "Concat ● ON" : (cctInst ? "Concat" : "Concat (N/A)");
 
-                bool fgcOn = MyAsusNativeControl.IsFigCraftRunning();
+                bool fgcOn = (mask & NativeRustCore.FlagFigCraft) != 0;
                 bool fgcInst = MyAsusNativeControl.FindFigCraftExe() != null;
                 buttonToolFigCraft.Activated = fgcOn;
                 buttonToolFigCraft.Text = fgcOn ? "FigCraft ● ON" : (fgcInst ? "FigCraft" : "FigCraft (N/A)");
 
-                bool yogOn = MyAsusNativeControl.IsYogurtRunning();
+                bool yogOn = (mask & NativeRustCore.FlagYogurt) != 0;
                 buttonToolYogurt.Activated = yogOn;
                 buttonToolYogurt.Text = yogOn ? "Yogurt ● ON" : "Yogurt";
 
-                bool sysOn = MyAsusNativeControl.IsSystemInformerRunning();
+                bool sysOn = (mask & NativeRustCore.FlagSysInformer) != 0;
                 buttonToolSysInformer.Activated = sysOn;
                 buttonToolSysInformer.Text = sysOn ? "SysInfo ● ON" : "Sys Informer";
 
-                bool cdiOn = MyAsusNativeControl.IsCrystalDiskInfoRunning();
+                bool cdiOn = (mask & NativeRustCore.FlagCrystalDisk) != 0;
                 bool cdiInst = MyAsusNativeControl.FindCrystalDiskInfoExe() != null;
                 buttonToolCrystalDisk.Activated = cdiOn;
                 buttonToolCrystalDisk.Text = cdiOn ? "DiskInfo ● ON" : (cdiInst ? "CrystalDisk" : "DiskInfo (N/A)");
@@ -1375,6 +1377,17 @@ namespace GHelper
                 AdjustScrollableFormBounds();
                 Task.Run((Action)RefreshPeripheralsBattery);
                 updateControl.CheckForUpdates();
+            }
+            else
+            {
+                // Trim idle working set via Rust native core once hidden to tray
+                Task.Delay(1200).ContinueWith(_ =>
+                {
+                    if (!this.Visible && (myAsusSuiteForm == null || myAsusSuiteForm.IsDisposed || !myAsusSuiteForm.Visible))
+                    {
+                        NativeRustCore.TrimIdleMemory();
+                    }
+                });
             }
         }
 

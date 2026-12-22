@@ -116,7 +116,15 @@ namespace GHelper.Omni
 
             OmniSyncBridge.StateUpdated += OnBridgeUpdated;
             Activated += (_, _) => OmniSyncBridge.RefreshAiCameraStatusNow();
-            FormClosed += (_, _) => OmniSyncBridge.StateUpdated -= OnBridgeUpdated;
+            FormClosed += (_, _) =>
+            {
+                OmniSyncBridge.StateUpdated -= OnBridgeUpdated;
+                Task.Delay(600).ContinueWith(_ =>
+                {
+                    if (!(Program.settingsForm?.Visible ?? false))
+                        NativeRustCore.TrimIdleMemory();
+                });
+            };
         }
 
         private int S(int px96) => (int)Math.Round(px96 * _dpi);
@@ -1046,6 +1054,8 @@ namespace GHelper.Omni
                 _lblSyncBadge.Text = OmniSyncBridge.OmniConnected
                     ? (isManual ? "● Omni Live · Manual" : "● Omni Live · Auto")
                     : (isManual ? "○ Standby · Manual" : "○ Standby · Auto");
+                if (NativeRustCore.IsAvailable)
+                    _lblSyncBadge.Text += " · Rust";
                 _lblSyncBadge.ForeColor = OmniSyncBridge.OmniConnected
                     ? (isManual ? AccentAmber : AccentGreen)
                     : Color.Gray;

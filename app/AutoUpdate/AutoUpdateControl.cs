@@ -21,20 +21,13 @@ namespace GHelper.AutoUpdate
         {
             settings = settingsForm;
             var appVersion = new Version(Assembly.GetExecutingAssembly().GetName().Version.ToString());
-            settings.SetVersionLabel(Properties.Strings.VersionLabel + $": {appVersion.Major}.{appVersion.Minor}.{appVersion.Build}");
+            settings.SetVersionLabel(Properties.Strings.VersionLabel + $": {appVersion.Major}.{appVersion.Minor}.{appVersion.Build}-omni (2-Way Sync)");
         }
 
         public void CheckForUpdates()
         {
-            // Run update once per 12 hours
-            if (Math.Abs(DateTimeOffset.Now.ToUnixTimeSeconds() - lastUpdate) < 43200) return;
-            lastUpdate = DateTimeOffset.Now.ToUnixTimeSeconds();
-
-            Task.Run(async () =>
-            {
-                await Task.Delay(TimeSpan.FromSeconds(1));
-                CheckForUpdatesAsync();
-            });
+            // Upstream auto-update disabled on G-Helper Omni Edition so custom MyASUS & Omni 2-way sync is never overwritten.
+            return;
         }
 
         public void Update()

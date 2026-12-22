@@ -8,6 +8,7 @@ using GHelper.Gpu;
 using GHelper.Helpers;
 using GHelper.Input;
 using GHelper.Mode;
+using GHelper.Omni;
 using GHelper.Peripherals;
 using GHelper.Peripherals.Headset;
 using GHelper.Peripherals.Keyboard;
@@ -48,6 +49,18 @@ namespace GHelper
         public Updates? updatesForm;
         public Handheld? handheldForm;
         public OverlayConfig? overlayForm;
+        public MyAsusSuiteForm? myAsusSuiteForm;
+
+        // Compact Omni Sync + MyASUS Suite + AI Studio Camera bar in main G-Helper popup
+        private Panel panelOmni = default!;
+        private Label labelOmniTitle = default!;
+        private Label labelOmniStatus = default!;
+        private RButton buttonOmniAuto = default!;
+        private RButton buttonOmniManual = default!;
+        private RButton buttonOmniChat = default!;
+        private RButton buttonMyAsusSuite = default!;
+        private RButton buttonAiStudioCam = default!;
+        private RButton buttonTargetQuick = default!;
 
         static long lastRefresh;
         static long lastBatteryRefresh;
@@ -65,6 +78,7 @@ namespace GHelper
         {
 
             InitializeComponent();
+            InitOmniPanel();
             InitTheme(true);
 
             gpuControl = new GPUModeControl(this);
@@ -245,7 +259,12 @@ namespace GHelper
             sliderBattery.MouseUp += SliderBattery_MouseUp;
             sliderBattery.KeyUp += SliderBattery_KeyUp;
             sliderBattery.ValueChanged += SliderBattery_ValueChanged;
-            batteryTimer.Tick += (_, _) => { batteryTimer.Stop(); BatteryControl.SetBatteryChargeLimit(sliderBattery.Value); };
+            batteryTimer.Tick += (_, _) =>
+            {
+                batteryTimer.Stop();
+                BatteryControl.SetBatteryChargeLimit(sliderBattery.Value);
+                OmniSyncBridge.NotifyLocalBatteryChanged(sliderBattery.Value);
+            };
             if (AppConfig.IsChargeLimit6080()) sliderBattery.supportedValues = new() { 60, 65, 70, 75, 80, 100 };
 
             sensorTimer = new System.Timers.Timer(AppConfig.Get("sensor_timer", 1000));
@@ -286,7 +305,7 @@ namespace GHelper
             buttonAutoTDP.Click += ButtonAutoTDP_Click;
             buttonAutoTDP.BorderColor = colorTurbo;
 
-            Text = "G-Helper " + (ProcessHelper.IsUserAdministrator() ? "—" : "-") + " " + AppConfig.GetModelShort();
+            Text = "G-Helper Omni " + (ProcessHelper.IsUserAdministrator() ? "—" : "-") + " " + AppConfig.GetModelShort();
             TopMost = AppConfig.Is("topmost");
 
             //This will auto position the window again when it resizes. Might mess with position if people drag the window somewhere else.
@@ -306,6 +325,161 @@ namespace GHelper
 
             panelPerformance.Focus();
             InitVisual();
+            VisualiseOmniBar();
+        }
+
+        private void InitOmniPanel()
+        {
+            panelOmni = new Panel
+            {
+                AutoSize = true,
+                AutoSizeMode = AutoSizeMode.GrowAndShrink,
+                Dock = DockStyle.Top,
+                Margin = new Padding(0),
+                Name = "panelOmni",
+                Padding = new Padding(20, 10, 20, 10),
+            };
+
+            var titlePanel = new Panel
+            {
+                Dock = DockStyle.Top,
+                Height = 36,
+                Padding = new Padding(4, 2, 4, 2),
+            };
+
+            labelOmniTitle = new Label
+            {
+                AutoSize = true,
+                Dock = DockStyle.Left,
+                Font = new Font("Segoe UI Semibold", 10F, FontStyle.Bold),
+                Text = "Omni Sync & MyASUS",
+                TextAlign = ContentAlignment.MiddleLeft,
+            };
+
+            labelOmniStatus = new Label
+            {
+                AutoSize = true,
+                Dock = DockStyle.Right,
+                Font = new Font("Segoe UI Semibold", 8.5F),
+                Text = "Standby",
+                TextAlign = ContentAlignment.MiddleRight,
+            };
+
+            titlePanel.Controls.Add(labelOmniStatus);
+            titlePanel.Controls.Add(labelOmniTitle);
+
+            var tableOmni = new TableLayoutPanel
+            {
+                AutoSize = true,
+                AutoSizeMode = AutoSizeMode.GrowAndShrink,
+                ColumnCount = 3,
+                RowCount = 2,
+                Dock = DockStyle.Top,
+                Margin = new Padding(0),
+                Padding = new Padding(3, 2, 3, 2),
+            };
+            tableOmni.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 33.33F));
+            tableOmni.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 33.33F));
+            tableOmni.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 33.34F));
+            tableOmni.RowStyles.Add(new RowStyle(SizeType.Absolute, 58F));
+            tableOmni.RowStyles.Add(new RowStyle(SizeType.Absolute, 58F));
+
+            RButton MakeBtn(string text, Color border) => new RButton
+            {
+                Text = text,
+                Dock = DockStyle.Fill,
+                BorderColor = border,
+                Font = new Font("Segoe UI Semibold", 8.8F),
+                Margin = new Padding(6, 5, 6, 5),
+                Secondary = true,
+            };
+
+            buttonOmniAuto = MakeBtn("Auto (Omni)", colorEco);
+            buttonOmniManual = MakeBtn("Manual", colorCustom);
+            buttonOmniChat = MakeBtn("Omni Chat", colorStandard);
+
+            buttonMyAsusSuite = MakeBtn("MyASUS Suite", colorStandard);
+            buttonAiStudioCam = MakeBtn("AI Studio Cam", Color.MediumPurple);
+            buttonTargetQuick = MakeBtn("Target Mode", Color.MediumSlateBlue);
+
+            buttonOmniAuto.Click += (_, _) => OmniSyncBridge.SetControlMode("auto", true);
+            buttonOmniManual.Click += (_, _) => OmniSyncBridge.SetControlMode("manual", true);
+            buttonOmniChat.Click += (_, _) => OmniSyncBridge.SendActionToOmni("open_omni_chat");
+            buttonMyAsusSuite.Click += (_, _) => OpenMyAsusSuiteForm();
+            buttonAiStudioCam.Click += (_, _) =>
+            {
+                if (!MyAsusNativeControl.LaunchAiStudioCamera())
+                {
+                    OmniSyncBridge.SendActionToOmni("open_ai_studio_camera");
+                }
+                Task.Delay(600).ContinueWith(_ =>
+                {
+                    if (IsHandleCreated) BeginInvoke(VisualiseOmniBar);
+                });
+            };
+            buttonTargetQuick.Click += (_, _) =>
+            {
+                bool next = !TargetModeOverlay.IsEnabled;
+                TargetModeOverlay.SetEnabled(next);
+                OmniSyncBridge.NotifyLocalMyAsusChanged(new MyAsusPatchDto { TargetModeEnabled = next });
+                VisualiseOmniBar();
+            };
+
+            tableOmni.Controls.Add(buttonOmniAuto, 0, 0);
+            tableOmni.Controls.Add(buttonOmniManual, 1, 0);
+            tableOmni.Controls.Add(buttonOmniChat, 2, 0);
+            tableOmni.Controls.Add(buttonMyAsusSuite, 0, 1);
+            tableOmni.Controls.Add(buttonAiStudioCam, 1, 1);
+            tableOmni.Controls.Add(buttonTargetQuick, 2, 1);
+
+            panelOmni.Controls.Add(tableOmni);
+            panelOmni.Controls.Add(titlePanel);
+
+            // Insert right after panelBattery (before panelStartup / panelFooter in DockStyle.Top stacking order)
+            int batIndex = Controls.GetChildIndex(panelBattery);
+            Controls.Add(panelOmni);
+            Controls.SetChildIndex(panelOmni, Math.Max(0, batIndex));
+        }
+
+        public void VisualiseOmniBar()
+        {
+            if (buttonOmniAuto == null) return;
+            if (InvokeRequired) { BeginInvoke(VisualiseOmniBar); return; }
+
+            bool isManual = OmniSyncBridge.ControlMode == "manual";
+            buttonOmniAuto.Activated = !isManual;
+            buttonOmniManual.Activated = isManual;
+
+            bool camRunning = MyAsusNativeControl.IsAiStudioCameraRunning();
+            buttonAiStudioCam.Activated = camRunning;
+            buttonAiStudioCam.Text = camRunning ? "AI Cam ● ON" : "AI Studio Cam";
+
+            bool targetOn = TargetModeOverlay.IsEnabled;
+            buttonTargetQuick.Activated = targetOn;
+            buttonTargetQuick.Text = targetOn ? "Target ● ON" : "Target Mode";
+
+            labelOmniStatus.Text = OmniSyncBridge.OmniConnected
+                ? (isManual ? "● Omni Live · Manual" : "● Omni Live · Auto")
+                : (isManual ? "○ Standby · Manual" : "○ Standby · Auto");
+            labelOmniStatus.ForeColor = OmniSyncBridge.OmniConnected ? colorEco : Color.Gray;
+        }
+
+        public void OpenMyAsusSuiteForm()
+        {
+            if (myAsusSuiteForm == null || myAsusSuiteForm.IsDisposed)
+            {
+                myAsusSuiteForm = new MyAsusSuiteForm();
+                AddOwnedForm(myAsusSuiteForm);
+            }
+            if (myAsusSuiteForm.Visible)
+            {
+                myAsusSuiteForm.Activate();
+            }
+            else
+            {
+                myAsusSuiteForm.RefreshFromCurrentState();
+                myAsusSuiteForm.Show();
+            }
         }
 
         private void ButtonArmoury_Click(object? sender, EventArgs e)
@@ -502,13 +676,23 @@ namespace GHelper
 
         private void ComboGamut_SelectedValueChanged(object? sender, EventArgs e)
         {
-            VisualControl.SetGamut((int)comboGamut.SelectedValue);
+            int gamut = (int)comboGamut.SelectedValue;
+            VisualControl.SetGamut(gamut);
+            OmniSyncBridge.NotifyLocalMyAsusChanged(new MyAsusPatchDto
+            {
+                ColorGamut = MyAsusNativeControl.GamutEnumToString(gamut)
+            });
         }
 
         private void ComboVisual_SelectedValueChanged(object? sender, EventArgs e)
         {
-            VisualControl.SetVisual((SplendidCommand)comboVisual.SelectedValue, (int)comboColorTemp.SelectedValue);
+            var vis = (SplendidCommand)comboVisual.SelectedValue;
+            VisualControl.SetVisual(vis, (int)comboColorTemp.SelectedValue);
             VisualiseDisabled();
+            OmniSyncBridge.NotifyLocalMyAsusChanged(new MyAsusPatchDto
+            {
+                VisualMode = MyAsusNativeControl.VisualEnumToString((int)vis)
+            });
         }
 
         public void VisualiseBrightness()
@@ -547,6 +731,10 @@ namespace GHelper
         {
             if (sliderGammaIgnore) return;
             VisualControl.SetBrightness(sliderGamma.Value);
+            OmniSyncBridge.NotifyLocalMyAsusChanged(new MyAsusPatchDto
+            {
+                OledFlickerFreeDimming = sliderGamma.Value
+            });
         }
 
         private void ButtonOverlay_Click(object? sender, EventArgs e)
@@ -657,6 +845,7 @@ namespace GHelper
         private void ButtonBatteryFull_Click(object? sender, EventArgs e)
         {
             BatteryControl.ToggleBatteryLimitFull();
+            OmniSyncBridge.NotifyLocalBatteryChanged(BatteryControl.chargeFull ? 100 : AppConfig.Get("charge_limit", 80));
         }
 
         private void ButtonBatteryFull_MouseLeave(object? sender, EventArgs e)
@@ -1070,6 +1259,7 @@ namespace GHelper
         {
             ScreenControl.SetAutoRefresh(1);
             ScreenControl.AutoScreen();
+            OmniSyncBridge.NotifyLocalScreenChanged(true, AppConfig.Get("frequency", 120));
         }
 
 
@@ -1429,12 +1619,14 @@ namespace GHelper
         {
             ScreenControl.SetAutoRefresh(0);
             ScreenControl.SetScreen(ScreenControl.MAX_REFRESH, 1);
+            OmniSyncBridge.NotifyLocalScreenChanged(false, AppConfig.Get("max_frequency", 120));
         }
 
         private void Button60Hz_Click(object? sender, EventArgs e)
         {
             ScreenControl.SetAutoRefresh(0);
             ScreenControl.SetScreen(ScreenControl.MIN_RATE, 0);
+            OmniSyncBridge.NotifyLocalScreenChanged(false, ScreenControl.MIN_RATE);
         }
 
 
@@ -1588,6 +1780,7 @@ namespace GHelper
             if (slashForm != null && slashForm.Text != "") slashForm.Close();
             if (handheldForm != null && handheldForm.Text != "") handheldForm.Close();
             if (overlayForm != null && overlayForm.Text != "") overlayForm.Close();
+            if (myAsusSuiteForm != null && !myAsusSuiteForm.IsDisposed) myAsusSuiteForm.Close();
             if (mouseSettings != null && mouseSettings.Text != "") mouseSettings.Close();
             if (keyboardSettings != null && keyboardSettings.Text != "") keyboardSettings.Close();
             if (headsetSettings != null && headsetSettings.Text != "") headsetSettings.Close();
@@ -1628,6 +1821,7 @@ namespace GHelper
                    (slashForm != null && slashForm.ContainsFocus) ||
                    (handheldForm != null && handheldForm.ContainsFocus) ||
                    (overlayForm != null && overlayForm.ContainsFocus) ||
+                   (myAsusSuiteForm != null && !myAsusSuiteForm.IsDisposed && myAsusSuiteForm.ContainsFocus) ||
                    this.ContainsFocus ||
                    (lostFocusCheck && Math.Abs(DateTimeOffset.Now.ToUnixTimeMilliseconds() - lastLostFocus) < 300);
         }
@@ -2066,16 +2260,19 @@ namespace GHelper
         private void ButtonSilent_Click(object? sender, EventArgs e)
         {
             Program.modeControl.SetPerformanceMode(AsusACPI.PerformanceSilent);
+            OmniSyncBridge.NotifyLocalFanChanged(AsusACPI.PerformanceSilent);
         }
 
         private void ButtonBalanced_Click(object? sender, EventArgs e)
         {
             Program.modeControl.SetPerformanceMode(AsusACPI.PerformanceBalanced);
+            OmniSyncBridge.NotifyLocalFanChanged(AsusACPI.PerformanceBalanced);
         }
 
         private void ButtonTurbo_Click(object? sender, EventArgs e)
         {
             Program.modeControl.SetPerformanceMode(AsusACPI.PerformanceTurbo);
+            OmniSyncBridge.NotifyLocalFanChanged(AsusACPI.PerformanceTurbo);
         }
 
 
@@ -2404,6 +2601,7 @@ namespace GHelper
         private void ButtonFnLock_Click(object? sender, EventArgs e)
         {
             InputDispatcher.ToggleFnLock();
+            OmniSyncBridge.NotifyLocalMyAsusChanged(new MyAsusPatchDto { FnLock = AppConfig.Is("fn_lock") });
         }
 
     }

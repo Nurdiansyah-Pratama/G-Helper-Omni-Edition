@@ -1,0 +1,468 @@
+using GHelper.Battery;
+using GHelper.Display;
+using GHelper.Helpers;
+using GHelper.Mode;
+using System.Net;
+using System.Net.Http;
+using System.Net.Sockets;
+using System.Text;
+using System.Text.Json;
+
+namespace GHelper.Omni
+{
+    /// <summary>
+    /// Zero-ACL Real-Time 2-Way Local HTTP/JSON Bridge:
+    /// - G-Helper Omni listens on 127.0.0.1:38422 (`GET /health`, `GET /state`, `POST /sync`, `POST /action`)
+    /// - Omni Assistant Rust listens on 127.0.0.1:38421 (`GET /health`, `GET /state`, `POST /sync`, `POST /action`)
+    /// </summary>
+    public static class OmniSyncBridge
+    {
+        public const int GHelperPort = 38422;
+        public const string OmniBaseUrl = "http://127.0.0.1:38421";
+
+        private static readonly HttpClient Http = new() { Timeout = TimeSpan.FromMilliseconds(500) };
+        private static readonly JsonSerializerOptions JsonOpts = new()
+        {
+            PropertyNameCaseInsensitive = true,
+            WriteIndented = false,
+        };
+
+        private static TcpListener? _listener;
+        private static CancellationTokenSource? _cts;
+        private static System.Timers.Timer? _heartbeatTimer;
+        private static long _revision = 1;
+        private static volatile bool _suppressOutbound = false;
+
+        public static string ControlMode { get; private set; } = AppConfig.GetString("omni_control_mode", "auto") == "manual" ? "manual" : "auto";
+        public static bool OmniConnected { get; private set; } = false;
+        public static event Action? StateUpdated;
+
+        public static void Start()
+        {
+            if (_listener != null) return;
+            _cts = new CancellationTokenSource();
+            var ct = _cts.Token;
+
+            // Restore persisted Target Mode if user left it on
+            if (AppConfig.Is("omni_target_mode"))
+            {
+                TargetModeOverlay.SetEnabled(true);
+            }
+
+            Task.Run(() => RunServerLoop(ct), ct);
+
+            // Initial sync pull from Omni Assistant (if already running)
+            Task.Run(async () =>
+            {
+                await Task.Delay(500);
+                await PullFromOmniAsync();
+            });
+
+            _heartbeatTimer = new System.Timers.Timer(12000);
+            _heartbeatTimer.Elapsed += async (_, _) => await PingOmniAsync();
+            _heartbeatTimer.Start();
+        }
+
+        public static void Stop()
+        {
+            try { _heartbeatTimer?.Stop(); _heartbeatTimer?.Dispose(); } catch { }
+            _heartbeatTimer = null;
+            try { _cts?.Cancel(); } catch { }
+            try { _listener?.Stop(); } catch { }
+            _listener = null;
+            TargetModeOverlay.DisposeAll();
+        }
+
+        private static async Task RunServerLoop(CancellationToken ct)
+        {
+            try
+            {
+                _listener = new TcpListener(IPAddress.Loopback, GHelperPort);
+                _listener.Start();
+                Logger.WriteLine($"OmniSyncBridge listening on 127.0.0.1:{GHelperPort}");
+
+                while (!ct.IsCancellationRequested)
+                {
+                    var client = await _listener.AcceptTcpClientAsync(ct);
+                    _ = Task.Run(() => HandleClientAsync(client), ct);
+                }
+            }
+            catch (OperationCanceledException) { }
+            catch (Exception ex)
+            {
+                Logger.WriteLine("OmniSyncBridge server stopped: " + ex.Message);
+            }
+        }
+
+        private static async Task HandleClientAsync(TcpClient client)
+        {
+            using (client)
+            {
+                try
+                {
+                    client.ReceiveTimeout = 2000;
+                    client.SendTimeout = 2000;
+                    using var stream = client.GetStream();
+                    using var reader = new StreamReader(stream, Encoding.UTF8, detectEncodingFromByteOrderMarks: false, bufferSize: 4096, leaveOpen: true);
+
+                    string? requestLine = await reader.ReadLineAsync();
+                    if (string.IsNullOrWhiteSpace(requestLine)) return;
+                    var parts = requestLine.Split(' ');
+                    if (parts.Length < 2) return;
+                    string method = parts[0];
+                    string path = parts[1];
+
+                    int contentLength = 0;
+                    string? line;
+                    while (!string.IsNullOrEmpty(line = await reader.ReadLineAsync()))
+                    {
+                        int colon = line.IndexOf(':');
+                        if (colon > 0 && line[..colon].Trim().Equals("Content-Length", StringComparison.OrdinalIgnoreCase))
+                        {
+                            int.TryParse(line[(colon + 1)..].Trim(), out contentLength);
+                        }
+                    }
+
+                    string body = "";
+                    if (contentLength > 0 && contentLength < 262144)
+                    {
+                        char[] buf = new char[contentLength];
+                        int readTotal = 0;
+                        while (readTotal < contentLength)
+                        {
+                            int n = await reader.ReadAsync(buf, readTotal, contentLength - readTotal);
+                            if (n <= 0) break;
+                            readTotal += n;
+                        }
+                        body = new string(buf, 0, readTotal);
+                    }
+
+                    string status = "200 OK";
+                    string respJson;
+
+                    if (method == "GET" && path == "/health")
+                    {
+                        OmniConnected = true;
+                        respJson = "{\"ok\":true,\"app\":\"g-helper-omni\"}";
+                    }
+                    else if (method == "GET" && path == "/state")
+                    {
+                        OmniConnected = true;
+                        respJson = JsonSerializer.Serialize(BuildCurrentState(), JsonOpts);
+                    }
+                    else if (method == "POST" && path == "/sync")
+                    {
+                        OmniConnected = true;
+                        var incoming = JsonSerializer.Deserialize<UnifiedSyncStateDto>(body, JsonOpts);
+                        if (incoming != null)
+                        {
+                            ApplyIncomingStateFromOmni(incoming);
+                            respJson = JsonSerializer.Serialize(BuildCurrentState(), JsonOpts);
+                        }
+                        else
+                        {
+                            status = "400 Bad Request";
+                            respJson = "{\"error\":\"invalid_json\"}";
+                        }
+                    }
+                    else if (method == "POST" && path == "/action")
+                    {
+                        OmniConnected = true;
+                        if (body.Contains("show_window", StringComparison.OrdinalIgnoreCase))
+                        {
+                            Program.settingsForm?.BeginInvoke(() => Program.SettingsToggle(false));
+                        }
+                        else if (body.Contains("open_myasus_panel", StringComparison.OrdinalIgnoreCase))
+                        {
+                            Program.settingsForm?.BeginInvoke(() => Program.settingsForm.OpenMyAsusSuiteForm());
+                        }
+                        respJson = "{\"ok\":true}";
+                    }
+                    else
+                    {
+                        status = "404 Not Found";
+                        respJson = "{\"error\":\"not_found\"}";
+                    }
+
+                    byte[] payload = Encoding.UTF8.GetBytes(respJson);
+                    string header = $"HTTP/1.1 {status}\r\nContent-Type: application/json; charset=utf-8\r\nContent-Length: {payload.Length}\r\nConnection: close\r\n\r\n";
+                    byte[] hdrBytes = Encoding.ASCII.GetBytes(header);
+                    await stream.WriteAsync(hdrBytes);
+                    await stream.WriteAsync(payload);
+                    await stream.FlushAsync();
+                }
+                catch (Exception ex)
+                {
+                    Logger.WriteLine("OmniSyncBridge client error: " + ex.Message);
+                }
+            }
+        }
+
+        public static UnifiedSyncStateDto BuildCurrentState()
+        {
+            int perf = Modes.GetCurrentBase();
+            string fanMode = perf switch
+            {
+                AsusACPI.PerformanceTurbo or AsusACPI.PerformanceFullSpeed => "performance",
+                AsusACPI.PerformanceSilent => "whisper",
+                _ => "standard",
+            };
+
+            int limit = BatteryControl.chargeFull ? 100 : AppConfig.Get("charge_limit", 80);
+            if (limit < 40 || limit > 100) limit = 80;
+            string batMode = limit <= 65 ? "lifespan" : limit <= 85 ? "balanced" : "full";
+
+            int hz = AppConfig.Get("frequency", 120);
+            if (hz < 30) hz = 120;
+
+            return new UnifiedSyncStateDto
+            {
+                Revision = Interlocked.Increment(ref _revision),
+                Source = "ghelper",
+                ControlMode = ControlMode,
+                FanMode = fanMode,
+                BatteryMode = batMode,
+                BatteryLimit = limit,
+                RefreshRateHz = hz,
+                AutoRefreshRate = AppConfig.Is("screen_auto"),
+                AwakeEnabled = false,
+                AiCameraRunning = MyAsusNativeControl.IsAiStudioCameraRunning(),
+                MyAsus = MyAsusNativeControl.BuildSnapshot(),
+                UpdatedAt = DateTime.UtcNow.ToString("o"),
+            };
+        }
+
+        public static void SetControlMode(string mode, bool pushToOmni = true)
+        {
+            string norm = string.Equals(mode, "manual", StringComparison.OrdinalIgnoreCase) ? "manual" : "auto";
+            ControlMode = norm;
+            AppConfig.Set("omni_control_mode", norm);
+
+            if (pushToOmni && !_suppressOutbound)
+            {
+                PushPatchAsync(new UnifiedSyncPatchDto { ControlMode = norm });
+            }
+            RaiseStateUpdated();
+        }
+
+        public static void NotifyLocalFanChanged(int ghelperPerfMode)
+        {
+            if (_suppressOutbound) return;
+            string fan = ghelperPerfMode switch
+            {
+                AsusACPI.PerformanceTurbo or AsusACPI.PerformanceFullSpeed => "performance",
+                AsusACPI.PerformanceSilent => "whisper",
+                _ => "standard",
+            };
+            PushPatchAsync(new UnifiedSyncPatchDto { FanMode = fan });
+            RaiseStateUpdated();
+        }
+
+        public static void NotifyLocalBatteryChanged(int limit)
+        {
+            if (_suppressOutbound) return;
+            string bm = limit <= 65 ? "lifespan" : limit <= 85 ? "balanced" : "full";
+            PushPatchAsync(new UnifiedSyncPatchDto { BatteryLimit = limit, BatteryMode = bm });
+            RaiseStateUpdated();
+        }
+
+        public static void NotifyLocalScreenChanged(bool autoRefresh, int hz)
+        {
+            if (_suppressOutbound) return;
+            PushPatchAsync(new UnifiedSyncPatchDto { AutoRefreshRate = autoRefresh, RefreshRateHz = hz });
+            RaiseStateUpdated();
+        }
+
+        public static void NotifyLocalMyAsusChanged(MyAsusPatchDto patch)
+        {
+            if (_suppressOutbound) return;
+            PushPatchAsync(new UnifiedSyncPatchDto { MyAsus = patch });
+            RaiseStateUpdated();
+        }
+
+        public static void SendActionToOmni(string action)
+        {
+            Task.Run(async () =>
+            {
+                try
+                {
+                    var json = JsonSerializer.Serialize(new { action });
+                    using var content = new StringContent(json, Encoding.UTF8, "application/json");
+                    var res = await Http.PostAsync($"{OmniBaseUrl}/action", content);
+                    OmniConnected = res.IsSuccessStatusCode;
+                }
+                catch
+                {
+                    OmniConnected = false;
+                }
+                RaiseStateUpdated();
+            });
+        }
+
+        public static void PushPatchAsync(UnifiedSyncPatchDto patch)
+        {
+            patch.Source = "ghelper";
+            patch.Revision = Interlocked.Increment(ref _revision);
+            Task.Run(async () =>
+            {
+                try
+                {
+                    var json = JsonSerializer.Serialize(patch, JsonOpts);
+                    using var content = new StringContent(json, Encoding.UTF8, "application/json");
+                    var res = await Http.PostAsync($"{OmniBaseUrl}/sync", content);
+                    OmniConnected = res.IsSuccessStatusCode;
+                }
+                catch
+                {
+                    OmniConnected = false;
+                }
+                RaiseStateUpdated();
+            });
+        }
+
+        public static async Task PingOmniAsync()
+        {
+            bool prev = OmniConnected;
+            try
+            {
+                var res = await Http.GetAsync($"{OmniBaseUrl}/health");
+                OmniConnected = res.IsSuccessStatusCode;
+            }
+            catch
+            {
+                OmniConnected = false;
+            }
+            if (prev != OmniConnected) RaiseStateUpdated();
+        }
+
+        public static async Task PullFromOmniAsync()
+        {
+            try
+            {
+                var res = await Http.GetAsync($"{OmniBaseUrl}/state");
+                if (res.IsSuccessStatusCode)
+                {
+                    OmniConnected = true;
+                    string json = await res.Content.ReadAsStringAsync();
+                    var state = JsonSerializer.Deserialize<UnifiedSyncStateDto>(json, JsonOpts);
+                    if (state != null) ApplyIncomingStateFromOmni(state);
+                }
+            }
+            catch
+            {
+                OmniConnected = false;
+            }
+            RaiseStateUpdated();
+        }
+
+        private static void ApplyIncomingStateFromOmni(UnifiedSyncStateDto state)
+        {
+            if (Program.settingsForm == null || !Program.settingsForm.IsHandleCreated) return;
+
+            Program.settingsForm.BeginInvoke(() =>
+            {
+                _suppressOutbound = true;
+                try
+                {
+                    // 1. Control Mode (Auto / Manual)
+                    if (!string.IsNullOrWhiteSpace(state.ControlMode))
+                    {
+                        ControlMode = state.ControlMode.Equals("manual", StringComparison.OrdinalIgnoreCase) ? "manual" : "auto";
+                        AppConfig.Set("omni_control_mode", ControlMode);
+                    }
+
+                    // 2. Fan Profile (Whisper/Silent = 2, Balanced/Standard = 0, Turbo/Performance = 1)
+                    int targetPerf = (state.FanMode ?? "standard").ToLowerInvariant() switch
+                    {
+                        "performance" or "turbo" => AsusACPI.PerformanceTurbo,
+                        "whisper" or "silent" => AsusACPI.PerformanceSilent,
+                        _ => AsusACPI.PerformanceBalanced,
+                    };
+                    if (Modes.GetCurrentBase() != targetPerf)
+                    {
+                        Modes.SetCurrent(targetPerf);
+                        Program.settingsForm.ShowMode(targetPerf);
+                    }
+
+                    // 3. Battery Charge Limit
+                    int targetLim = state.BatteryLimit > 0
+                        ? state.BatteryLimit
+                        : (state.BatteryMode?.ToLowerInvariant() switch
+                        {
+                            "lifespan" => 60,
+                            "full" => 100,
+                            _ => 80,
+                        });
+                    if (targetLim >= 40 && targetLim <= 100)
+                    {
+                        int curLim = BatteryControl.chargeFull ? 100 : AppConfig.Get("charge_limit", 80);
+                        if (curLim != targetLim)
+                        {
+                            AppConfig.Set("charge_limit", targetLim);
+                            BatteryControl.chargeFull = targetLim >= 100;
+                            Program.settingsForm.VisualiseBattery(targetLim);
+                        }
+                    }
+
+                    // 4. Refresh Rate
+                    AppConfig.Set("screen_auto", state.AutoRefreshRate ? 1 : 0);
+                    if (state.RefreshRateHz >= 30) AppConfig.Set("frequency", state.RefreshRateHz);
+                    ScreenControl.InitScreen();
+
+                    // 5. MyASUS / OLED / Input / Camera / Target Mode
+                    if (state.MyAsus != null)
+                    {
+                        var m = state.MyAsus;
+                        if (AppConfig.Is("fn_lock") != m.FnLock)
+                        {
+                            AppConfig.Set("fn_lock", m.FnLock ? 1 : 0);
+                            Program.settingsForm.VisualiseFnLock();
+                        }
+
+                        MyAsusNativeControl.SetKeyboardBacklightSleep(m.KbdBacklightSleepMode, m.KbdBacklightTimeoutMinutes);
+
+                        if (TargetModeOverlay.IsEnabled != m.TargetModeEnabled)
+                        {
+                            TargetModeOverlay.SetEnabled(m.TargetModeEnabled);
+                        }
+
+                        AppConfig.Set("omni_tru2life", m.Tru2LifeEnabled ? 1 : 0);
+
+                        if (m.OledFlickerFreeDimming >= 0 && m.OledFlickerFreeDimming <= 100
+                            && Math.Abs(VisualControl.GetBrightness() - m.OledFlickerFreeDimming) >= 2)
+                        {
+                            AppConfig.Set("brightness", m.OledFlickerFreeDimming);
+                            Program.settingsForm.VisualiseBrightness();
+                        }
+                    }
+                }
+                catch (Exception ex)
+                {
+                    Logger.WriteLine("ApplyIncomingStateFromOmni error: " + ex.Message);
+                }
+                finally
+                {
+                    _suppressOutbound = false;
+                }
+
+                RaiseStateUpdated();
+            });
+        }
+
+        private static void RaiseStateUpdated()
+        {
+            try
+            {
+                if (Program.settingsForm != null && Program.settingsForm.IsHandleCreated)
+                {
+                    Program.settingsForm.BeginInvoke(() =>
+                    {
+                        Program.settingsForm.VisualiseOmniBar();
+                        StateUpdated?.Invoke();
+                    });
+                }
+            }
+            catch { }
+        }
+    }
+}

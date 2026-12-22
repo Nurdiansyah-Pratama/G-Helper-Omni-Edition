@@ -146,6 +146,9 @@ namespace GHelper
 
             SetAutoModes(init: true);
 
+            // Start 2-Way Real-Time Omni Assistant Sync Bridge (127.0.0.1:38422 <-> Omni 38421)
+            Omni.OmniSyncBridge.Start();
+
             powerSettleTimer.Elapsed += OnPowerSettled;
 
             // Subscribing for system power change events
@@ -288,6 +291,9 @@ namespace GHelper
 
                     if (settingsForm.handheldForm is not null && settingsForm.handheldForm.Text != "")
                         settingsForm.handheldForm.InitTheme();
+
+                    if (settingsForm.myAsusSuiteForm is not null && !settingsForm.myAsusSuiteForm.IsDisposed)
+                        settingsForm.myAsusSuiteForm.InitTheme();
 
                     break;
             }
@@ -479,6 +485,8 @@ namespace GHelper
                 trayIcon.Visible = false;
                 trayIcon.Dispose();
             }
+
+            Omni.OmniSyncBridge.Stop();
 
             PeripheralsProvider.UnregisterForDeviceEvents();
             clamshellControl.UnregisterDisplayEvents();

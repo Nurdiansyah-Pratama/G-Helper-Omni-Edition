@@ -51,7 +51,8 @@ namespace GHelper
         public OverlayConfig? overlayForm;
         public MyAsusSuiteForm? myAsusSuiteForm;
 
-        // Compact Omni Sync + MyASUS Suite + AI Studio Camera bar in main G-Helper popup
+        // Compact Omni Sync + MyASUS Quick Controls + Scrollable viewport in main G-Helper popup
+        private SmoothScrollPanel panelScrollHost = default!;
         private Panel panelOmni = default!;
         private Label labelOmniTitle = default!;
         private Label labelOmniStatus = default!;
@@ -61,6 +62,15 @@ namespace GHelper
         private RButton buttonMyAsusSuite = default!;
         private RButton buttonAiStudioCam = default!;
         private RButton buttonTargetQuick = default!;
+
+        private Panel panelMyAsusQuick = default!;
+        private RButton buttonQuickTouchpad = default!;
+        private RButton buttonQuickTru2Life = default!;
+        private RButton buttonQuickPixelRefresh = default!;
+        private RButton buttonQuickTaskbarHide = default!;
+        private RButton buttonQuickTaskbarTrans = default!;
+        private RButton buttonQuickKbdSleep = default!;
+        private int _baseFormWidth = 0;
 
         static long lastRefresh;
         static long lastBatteryRefresh;
@@ -80,6 +90,7 @@ namespace GHelper
             InitializeComponent();
             InitOmniPanel();
             InitTheme(true);
+            InitScrollableLayout();
 
             gpuControl = new GPUModeControl(this);
             updateControl = new AutoUpdateControl(this);
@@ -326,10 +337,12 @@ namespace GHelper
             panelPerformance.Focus();
             InitVisual();
             VisualiseOmniBar();
+            AdjustScrollableFormBounds();
         }
 
         private void InitOmniPanel()
         {
+            // 1. Omni Sync & Mode panel
             panelOmni = new Panel
             {
                 AutoSize = true,
@@ -337,22 +350,23 @@ namespace GHelper
                 Dock = DockStyle.Top,
                 Margin = new Padding(0),
                 Name = "panelOmni",
-                Padding = new Padding(20, 10, 20, 10),
+                Padding = new Padding(20, 12, 20, 10),
             };
 
             var titlePanel = new Panel
             {
                 Dock = DockStyle.Top,
-                Height = 36,
-                Padding = new Padding(4, 2, 4, 2),
+                Height = 44,
+                Padding = new Padding(4, 4, 4, 4),
             };
 
             labelOmniTitle = new Label
             {
                 AutoSize = true,
                 Dock = DockStyle.Left,
-                Font = new Font("Segoe UI Semibold", 10F, FontStyle.Bold),
-                Text = "Omni Sync & MyASUS",
+                Font = new Font("Segoe UI Semibold", 9.5F, FontStyle.Bold),
+                Text = "Omni Sync & Mode",
+                UseMnemonic = false,
                 TextAlign = ContentAlignment.MiddleLeft,
             };
 
@@ -362,6 +376,7 @@ namespace GHelper
                 Dock = DockStyle.Right,
                 Font = new Font("Segoe UI Semibold", 8.5F),
                 Text = "Standby",
+                UseMnemonic = false,
                 TextAlign = ContentAlignment.MiddleRight,
             };
 
@@ -389,7 +404,7 @@ namespace GHelper
                 Text = text,
                 Dock = DockStyle.Fill,
                 BorderColor = border,
-                Font = new Font("Segoe UI Semibold", 8.8F),
+                Font = new Font("Segoe UI Semibold", 8.6F),
                 Margin = new Padding(6, 5, 6, 5),
                 Secondary = true,
             };
@@ -435,10 +450,222 @@ namespace GHelper
             panelOmni.Controls.Add(tableOmni);
             panelOmni.Controls.Add(titlePanel);
 
+            // 2. MyASUS & OLED Quick Controls panel (spacious, scrollable below Omni Sync)
+            panelMyAsusQuick = new Panel
+            {
+                AutoSize = true,
+                AutoSizeMode = AutoSizeMode.GrowAndShrink,
+                Dock = DockStyle.Top,
+                Margin = new Padding(0),
+                Name = "panelMyAsusQuick",
+                Padding = new Padding(20, 8, 20, 12),
+            };
+
+            var quickTitlePanel = new Panel
+            {
+                Dock = DockStyle.Top,
+                Height = 44,
+                Padding = new Padding(4, 4, 4, 4),
+            };
+            var lblQuickTitle = new Label
+            {
+                AutoSize = true,
+                Dock = DockStyle.Left,
+                Font = new Font("Segoe UI Semibold", 9.5F, FontStyle.Bold),
+                Text = "MyASUS & OLED Quick Controls",
+                UseMnemonic = false,
+                TextAlign = ContentAlignment.MiddleLeft,
+            };
+            quickTitlePanel.Controls.Add(lblQuickTitle);
+
+            var tableQuick = new TableLayoutPanel
+            {
+                AutoSize = true,
+                AutoSizeMode = AutoSizeMode.GrowAndShrink,
+                ColumnCount = 3,
+                RowCount = 2,
+                Dock = DockStyle.Top,
+                Margin = new Padding(0),
+                Padding = new Padding(3, 2, 3, 2),
+            };
+            tableQuick.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 33.33F));
+            tableQuick.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 33.33F));
+            tableQuick.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 33.34F));
+            tableQuick.RowStyles.Add(new RowStyle(SizeType.Absolute, 56F));
+            tableQuick.RowStyles.Add(new RowStyle(SizeType.Absolute, 56F));
+
+            buttonQuickTouchpad = MakeBtn("Touchpad", colorEco);
+            buttonQuickTru2Life = MakeBtn("Tru2Life", colorStandard);
+            buttonQuickPixelRefresh = MakeBtn("Pixel Refresh", colorStandard);
+            buttonQuickTaskbarHide = MakeBtn("Auto-Hide Bar", colorStandard);
+            buttonQuickTaskbarTrans = MakeBtn("Transparan Bar", colorStandard);
+            buttonQuickKbdSleep = MakeBtn("Kbd Sleep", colorCustom);
+
+            buttonQuickTouchpad.Click += (_, _) =>
+            {
+                bool next = !MyAsusNativeControl.IsTouchpadEnabled();
+                bool actual = MyAsusNativeControl.SetTouchpadEnabled(next);
+                OmniSyncBridge.NotifyLocalMyAsusChanged(new MyAsusPatchDto { TouchpadEnabled = actual });
+                VisualiseOmniBar();
+            };
+            buttonQuickTru2Life.Click += (_, _) =>
+            {
+                bool next = !MyAsusNativeControl.IsTru2LifeEnabled();
+                MyAsusNativeControl.SetTru2LifeEnabled(next);
+                OmniSyncBridge.NotifyLocalMyAsusChanged(new MyAsusPatchDto { Tru2LifeEnabled = next });
+                VisualiseOmniBar();
+            };
+            buttonQuickPixelRefresh.Click += (_, _) =>
+            {
+                bool next = !MyAsusNativeControl.IsOledPixelRefreshEnabled();
+                MyAsusNativeControl.SetOledPixelRefresh(next);
+                OmniSyncBridge.NotifyLocalMyAsusChanged(new MyAsusPatchDto { OledPixelRefresh = next });
+                VisualiseOmniBar();
+            };
+            buttonQuickTaskbarHide.Click += (_, _) =>
+            {
+                bool next = !MyAsusNativeControl.IsTaskbarAutohide();
+                MyAsusNativeControl.SetTaskbarAutohide(next);
+                OmniSyncBridge.NotifyLocalMyAsusChanged(new MyAsusPatchDto { OledTaskbarAutohide = next });
+                VisualiseOmniBar();
+            };
+            buttonQuickTaskbarTrans.Click += (_, _) =>
+            {
+                bool next = !MyAsusNativeControl.IsTaskbarTransparency();
+                MyAsusNativeControl.SetTaskbarTransparency(next);
+                OmniSyncBridge.NotifyLocalMyAsusChanged(new MyAsusPatchDto { OledTaskbarTransparency = next });
+                VisualiseOmniBar();
+            };
+            buttonQuickKbdSleep.Click += (_, _) =>
+            {
+                var (curMode, curMins) = MyAsusNativeControl.GetKeyboardBacklightSleep();
+                string nextMode = curMode switch
+                {
+                    "never" => "battery_only",
+                    "battery_only" => "ac_and_battery",
+                    _ => "never",
+                };
+                int mins = curMins > 0 ? curMins : 5;
+                MyAsusNativeControl.SetKeyboardBacklightSleep(nextMode, mins);
+                OmniSyncBridge.NotifyLocalMyAsusChanged(new MyAsusPatchDto
+                {
+                    KbdBacklightSleepMode = nextMode,
+                    KbdBacklightTimeoutMinutes = mins,
+                });
+                VisualiseOmniBar();
+            };
+
+            tableQuick.Controls.Add(buttonQuickTouchpad, 0, 0);
+            tableQuick.Controls.Add(buttonQuickTru2Life, 1, 0);
+            tableQuick.Controls.Add(buttonQuickPixelRefresh, 2, 0);
+            tableQuick.Controls.Add(buttonQuickTaskbarHide, 0, 1);
+            tableQuick.Controls.Add(buttonQuickTaskbarTrans, 1, 1);
+            tableQuick.Controls.Add(buttonQuickKbdSleep, 2, 1);
+
+            panelMyAsusQuick.Controls.Add(tableQuick);
+            panelMyAsusQuick.Controls.Add(quickTitlePanel);
+
             // Insert right after panelBattery (before panelStartup / panelFooter in DockStyle.Top stacking order)
             int batIndex = Controls.GetChildIndex(panelBattery);
+            Controls.Add(panelMyAsusQuick);
+            Controls.SetChildIndex(panelMyAsusQuick, Math.Max(0, batIndex));
             Controls.Add(panelOmni);
-            Controls.SetChildIndex(panelOmni, Math.Max(0, batIndex));
+            Controls.SetChildIndex(panelOmni, Math.Max(0, batIndex + 1));
+        }
+
+        /// <summary>
+        /// Wraps all scrollable control sections in a smooth dark-themed vertical scroll panel
+        /// while keeping the bottom footer (Donate / Updates / Quit) cleanly pinned at the bottom.
+        /// </summary>
+        private void InitScrollableLayout()
+        {
+            SuspendLayout();
+
+            _baseFormWidth = Math.Max(Width, MinimumSize.Width);
+
+            // Collect all top-docked panels EXCEPT panelFooter in their exact Z-order
+            var toMove = new List<Control>();
+            foreach (Control c in Controls)
+            {
+                if (c != panelFooter) toMove.Add(c);
+            }
+
+            panelScrollHost = new SmoothScrollPanel
+            {
+                Name = "panelScrollHost",
+                Dock = DockStyle.Fill,
+                Margin = new Padding(0),
+                Padding = new Padding(0, 0, 4, 6),
+                BackColor = formBack,
+            };
+
+            foreach (var c in toMove)
+            {
+                Controls.Remove(c);
+            }
+
+            // Re-add in the same order so DockStyle.Top stacking stays 100% identical
+            for (int i = 0; i < toMove.Count; i++)
+            {
+                panelScrollHost.Controls.Add(toMove[i]);
+            }
+
+            // Pin footer at bottom and fill remaining viewport with smooth scrollable panel
+            panelFooter.Dock = DockStyle.Bottom;
+            panelFooter.Padding = new Padding(20, 8, 20, 12);
+
+            Controls.Add(panelScrollHost);
+            Controls.SetChildIndex(panelScrollHost, 0);
+
+            // Disable AutoSize on outer form so height caps cleanly and vertical scrolling activates
+            AutoSize = false;
+            MinimumSize = new Size(_baseFormWidth, 320);
+
+            ResumeLayout(true);
+            panelScrollHost.BackColor = formBack;
+            panelScrollHost.ApplyScrollbarTheme(darkTheme);
+        }
+
+        public void AdjustScrollableFormBounds()
+        {
+            if (panelScrollHost == null) return;
+            if (InvokeRequired) { BeginInvoke(AdjustScrollableFormBounds); return; }
+
+            var screen = Screen.PrimaryScreen ?? Screen.FromControl(this);
+            // Keep G-Helper compact (~64% of working area height, similar to stock G-Helper) so extra panels scroll cleanly instead of crowding the screen
+            int maxHeight = Math.Max(480, (int)(screen.WorkingArea.Height * 0.64));
+
+            int contentHeight = 0;
+            foreach (Control c in panelScrollHost.Controls)
+            {
+                if (c.Visible) contentHeight += c.Height + c.Margin.Vertical;
+            }
+
+            int chromeH = Height - ClientSize.Height;
+            int footerH = panelFooter.Visible ? panelFooter.Height : 0;
+            int desiredHeight = contentHeight + footerH + Padding.Vertical + chromeH + 24;
+
+            bool needsScroll = desiredHeight > maxHeight;
+            int targetHeight = Math.Min(desiredHeight, maxHeight);
+            int targetWidth = _baseFormWidth + (needsScroll ? SystemInformation.VerticalScrollBarWidth + 8 : 0);
+
+            // Add comfortable bottom breathing space inside the scrollable list so Version label never clips
+            panelScrollHost.AutoScrollMargin = new Size(0, 14);
+            panelScrollHost.Padding = new Padding(0, 0, needsScroll ? 6 : 0, 8);
+
+            if (Width != targetWidth || Height != targetHeight)
+            {
+                Size = new Size(targetWidth, targetHeight);
+            }
+
+            panelScrollHost.BackColor = formBack;
+            panelScrollHost.ApplyScrollbarTheme(darkTheme);
+
+            // Re-anchor cleanly to bottom-right working area above taskbar
+            Left = screen.WorkingArea.Right - 10 - Width;
+            Top = Program.IsTaskbarTop()
+                ? screen.WorkingArea.Top + 10
+                : Math.Max(screen.WorkingArea.Top + 10, screen.WorkingArea.Bottom - 10 - Height);
         }
 
         public void VisualiseOmniBar()
@@ -462,6 +689,38 @@ namespace GHelper
                 ? (isManual ? "● Omni Live · Manual" : "● Omni Live · Auto")
                 : (isManual ? "○ Standby · Manual" : "○ Standby · Auto");
             labelOmniStatus.ForeColor = OmniSyncBridge.OmniConnected ? colorEco : Color.Gray;
+
+            if (buttonQuickTouchpad != null)
+            {
+                bool tp = MyAsusNativeControl.IsTouchpadEnabled();
+                buttonQuickTouchpad.Activated = tp;
+                buttonQuickTouchpad.Text = tp ? "Touchpad: ON" : "Touchpad: Lock";
+
+                bool t2l = MyAsusNativeControl.IsTru2LifeEnabled();
+                buttonQuickTru2Life.Activated = t2l;
+                buttonQuickTru2Life.Text = t2l ? "Tru2Life: ON" : "Tru2Life: OFF";
+
+                bool pr = MyAsusNativeControl.IsOledPixelRefreshEnabled();
+                buttonQuickPixelRefresh.Activated = pr;
+                buttonQuickPixelRefresh.Text = pr ? "Pixel Ref: ON" : "Pixel Ref: OFF";
+
+                bool th = MyAsusNativeControl.IsTaskbarAutohide();
+                buttonQuickTaskbarHide.Activated = th;
+                buttonQuickTaskbarHide.Text = th ? "Hide Bar: ON" : "Hide Bar: OFF";
+
+                bool tt = MyAsusNativeControl.IsTaskbarTransparency();
+                buttonQuickTaskbarTrans.Activated = tt;
+                buttonQuickTaskbarTrans.Text = tt ? "Transp Bar: ON" : "Transp Bar: OFF";
+
+                var (km, mins) = MyAsusNativeControl.GetKeyboardBacklightSleep();
+                buttonQuickKbdSleep.Activated = km != "never";
+                buttonQuickKbdSleep.Text = km switch
+                {
+                    "never" => "Kbd: Always",
+                    "ac_and_battery" => $"Kbd: All {mins}m",
+                    _ => $"Kbd: Bat {mins}m",
+                };
+            }
         }
 
         public void OpenMyAsusSuiteForm()
@@ -905,6 +1164,8 @@ namespace GHelper
             sensorTimer.Enabled = this.Visible || sensorsAlways;
             if (this.Visible)
             {
+                VisualiseOmniBar();
+                AdjustScrollableFormBounds();
                 Task.Run((Action)RefreshPeripheralsBattery);
                 updateControl.CheckForUpdates();
             }
@@ -2207,15 +2468,8 @@ namespace GHelper
                 menuOptimized.Checked = buttonOptimized.Activated;
             }
 
-            // UI Fix for small screeens
-            if (Top < 0)
-            {
-                labelTipGPU.Visible = false;
-                labelTipScreen.Visible = false;
-                PerformLayout();
-                if (Top < 0) Top = 5;
-            }
-
+            // Keep scrollable viewport capped and anchored cleanly
+            AdjustScrollableFormBounds();
         }
 
 

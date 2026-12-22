@@ -55,9 +55,9 @@ namespace GHelper.Omni
             MinimizeBox = false;
             ShowInTaskbar = true;
             StartPosition = FormStartPosition.CenterScreen;
-            ClientSize = new Size(560, 740);
-            AutoScroll = true;
-            Padding = new Padding(14);
+            ClientSize = new Size(575, 680);
+            AutoScroll = false;
+            Padding = new Padding(12);
 
             BuildLayout();
             InitTheme(false);
@@ -147,13 +147,20 @@ namespace GHelper.Omni
 
         private void BuildLayout()
         {
-            var root = new FlowLayoutPanel
+            var scrollHost = new SmoothScrollPanel
             {
                 Dock = DockStyle.Fill,
+                Padding = new Padding(2, 2, 6, 8),
+            };
+
+            var root = new FlowLayoutPanel
+            {
+                Dock = DockStyle.Top,
+                AutoSize = true,
+                AutoSizeMode = AutoSizeMode.GrowAndShrink,
                 FlowDirection = FlowDirection.TopDown,
                 WrapContents = false,
-                AutoScroll = true,
-                Padding = new Padding(4),
+                Padding = new Padding(2),
             };
 
             // 1. Omni Control Mode & Live Sync
@@ -278,7 +285,8 @@ namespace GHelper.Omni
             camBody.Controls.Add(StyleButton(_btnOpenMyAsus, "Buka MyASUS (Untuk Realtek AI Noise-Canceling / Gaze)", 460, 32, colorGray));
             root.Controls.Add(cardCamAudio);
 
-            Controls.Add(root);
+            scrollHost.Controls.Add(root);
+            Controls.Add(scrollHost);
         }
 
         private void WireEvents()

@@ -35,6 +35,14 @@ namespace GHelper.Omni
         private readonly RButton _btnOpenPcManager = new();
         private readonly Label _lblBoostStatus = new();
 
+        // Card 3: Custom Apps & System Tools
+        private readonly RButton _btnToolYogurt = new();
+        private readonly RButton _btnToolSysInformer = new();
+        private readonly RButton _btnToolCrystalDisk = new();
+        private readonly RButton _btnToolBottom = new();
+        private readonly RButton _btnToolRclone = new();
+        private readonly Label _lblToolsInfo = new();
+
         // Card 2: OLED Care
         private readonly RButton _btnPixelRefresh = new();
         private readonly RButton _btnTaskbarHide = new();
@@ -202,6 +210,7 @@ namespace GHelper.Omni
             {
                 BuildFanCard(),
                 BuildPcBoostCard(),
+                BuildSystemToolsCard(),
                 BuildOledCareCard(),
                 BuildDisplayEnhanceCard(),
                 BuildInputKeyboardCard(),
@@ -274,6 +283,43 @@ namespace GHelper.Omni
             _lblBoostStatus.ForeColor = MutedText;
             _lblBoostStatus.Padding = new Padding(0, S(6), 0, 0);
             AddDockedTop(body, _lblBoostStatus);
+
+            return card;
+        }
+
+        private Panel BuildSystemToolsCard()
+        {
+            var card = CreateAccentCard(
+                "Custom Apps & System Tools",
+                "Akses cepat Yogurt Custom, System Informer, CrystalDiskInfo (SMART SSD 990 EVO Plus), bottom (btm), & rclone.",
+                Color.FromArgb(244, 114, 182),
+                out var body);
+
+            var row1 = MakeEqualGrid(3, S(42), topMargin: S(2));
+            ConfigureButton(_btnToolYogurt, "Yogurt Custom", Color.FromArgb(244, 114, 182));
+            ConfigureButton(_btnToolSysInformer, "System Informer", AccentBlue);
+            ConfigureButton(_btnToolCrystalDisk, "CrystalDiskInfo (SMART)", AccentCyan);
+            SetRowButtonMargins(_btnToolYogurt, _btnToolSysInformer, _btnToolCrystalDisk);
+            row1.Controls.Add(_btnToolYogurt, 0, 0);
+            row1.Controls.Add(_btnToolSysInformer, 1, 0);
+            row1.Controls.Add(_btnToolCrystalDisk, 2, 0);
+            AddDockedTop(body, row1);
+
+            var row2 = MakeEqualGrid(2, S(40), topMargin: S(8));
+            ConfigureButton(_btnToolBottom, "bottom (btm) Monitor", AccentGreen);
+            ConfigureButton(_btnToolRclone, "rclone Cloud Sync CLI", AccentAmber);
+            SetRowButtonMargins(_btnToolBottom, _btnToolRclone);
+            row2.Controls.Add(_btnToolBottom, 0, 0);
+            row2.Controls.Add(_btnToolRclone, 1, 0);
+            AddDockedTop(body, row2);
+
+            _lblToolsInfo.UseMnemonic = false;
+            _lblToolsInfo.AutoSize = true;
+            _lblToolsInfo.Dock = DockStyle.Top;
+            _lblToolsInfo.Font = new Font("Segoe UI", 8.2F);
+            _lblToolsInfo.ForeColor = MutedText;
+            _lblToolsInfo.Padding = new Padding(0, S(6), 0, 0);
+            AddDockedTop(body, _lblToolsInfo);
 
             return card;
         }
@@ -826,6 +872,24 @@ namespace GHelper.Omni
                 Task.Delay(700).ContinueWith(_ => OnBridgeUpdated());
             };
 
+            _btnToolYogurt.Click += (_, _) =>
+            {
+                MyAsusNativeControl.LaunchYogurt();
+                Task.Delay(600).ContinueWith(_ => OmniSyncBridge.RefreshLiveAppStatusesNow(forceUi: true));
+            };
+            _btnToolSysInformer.Click += (_, _) =>
+            {
+                MyAsusNativeControl.LaunchSystemInformer();
+                Task.Delay(600).ContinueWith(_ => OmniSyncBridge.RefreshLiveAppStatusesNow(forceUi: true));
+            };
+            _btnToolCrystalDisk.Click += (_, _) =>
+            {
+                MyAsusNativeControl.LaunchCrystalDiskInfo();
+                Task.Delay(800).ContinueWith(_ => OmniSyncBridge.RefreshLiveAppStatusesNow(forceUi: true));
+            };
+            _btnToolBottom.Click += (_, _) => MyAsusNativeControl.LaunchBottom();
+            _btnToolRclone.Click += (_, _) => MyAsusNativeControl.LaunchRcloneTerminal();
+
             _btnPixelRefresh.Click += (_, _) =>
             {
                 bool next = !MyAsusNativeControl.IsOledPixelRefreshEnabled();
@@ -982,6 +1046,31 @@ namespace GHelper.Omni
                 _lblBoostStatus.Text = OmniSyncBridge.LastBoost != null && !string.IsNullOrWhiteSpace(OmniSyncBridge.LastBoost.Message)
                     ? OmniSyncBridge.LastBoost.Message
                     : "Klik Boost untuk membersihkan RAM & file temp aman; status langsung tersinkron ke Omni & PC Manager.";
+
+                bool yogInst = MyAsusNativeControl.FindYogurtExe() != null;
+                bool yogRun = MyAsusNativeControl.IsYogurtRunning();
+                _btnToolYogurt.Enabled = yogInst;
+                _btnToolYogurt.Activated = yogRun;
+                _btnToolYogurt.Text = yogRun ? "Yogurt ● Aktif" : (yogInst ? "Yogurt Custom" : "Yogurt (N/A)");
+
+                bool sysInst = MyAsusNativeControl.FindSystemInformerExe() != null;
+                bool sysRun = MyAsusNativeControl.IsSystemInformerRunning();
+                _btnToolSysInformer.Enabled = sysInst;
+                _btnToolSysInformer.Activated = sysRun;
+                _btnToolSysInformer.Text = sysRun ? "Sys Informer ● Aktif" : (sysInst ? "System Informer" : "Sys Informer (N/A)");
+
+                bool cdiInst = MyAsusNativeControl.FindCrystalDiskInfoExe() != null;
+                bool cdiRun = MyAsusNativeControl.IsCrystalDiskInfoRunning();
+                _btnToolCrystalDisk.Enabled = cdiInst;
+                _btnToolCrystalDisk.Activated = cdiRun;
+                _btnToolCrystalDisk.Text = cdiRun ? "CrystalDisk ● Aktif" : (cdiInst ? "CrystalDiskInfo" : "CrystalDisk (N/A)");
+
+                bool btmInst = MyAsusNativeControl.FindBottomExe() != null;
+                bool rcInst = MyAsusNativeControl.FindRcloneExe() != null;
+                _btnToolBottom.Enabled = btmInst;
+                _btnToolRclone.Enabled = rcInst;
+
+                _lblToolsInfo.Text = $"Terdeteksi: Yogurt {(yogInst ? "✓" : "✗")} · SysInformer {(sysInst ? "✓" : "✗")} · CrystalDiskInfo {(cdiInst ? "✓" : "✗")} · btm {(btmInst ? "✓" : "✗")} · rclone {(rcInst ? "✓" : "✗")}  (0 MB RAM saat ditutup)";
 
                 var snap = MyAsusNativeControl.BuildSnapshot();
 

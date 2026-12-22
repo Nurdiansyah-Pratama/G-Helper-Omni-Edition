@@ -34,6 +34,9 @@ namespace GHelper.Omni
         private static long _revision = 1;
         private static volatile bool _suppressOutbound = false;
         private static volatile bool _lastAiCameraRunning = false;
+        private static volatile bool _lastYogurtRunning = false;
+        private static volatile bool _lastSysInformerRunning = false;
+        private static volatile bool _lastCrystalDiskRunning = false;
 
         public static string ControlMode { get; private set; } = AppConfig.GetString("omni_control_mode", "auto") == "manual" ? "manual" : "auto";
         public static bool OmniConnected { get; private set; } = false;
@@ -67,8 +70,11 @@ namespace GHelper.Omni
             _heartbeatTimer.Start();
 
             _lastAiCameraRunning = MyAsusNativeControl.IsAiStudioCameraRunning();
+            _lastYogurtRunning = MyAsusNativeControl.IsYogurtRunning();
+            _lastSysInformerRunning = MyAsusNativeControl.IsSystemInformerRunning();
+            _lastCrystalDiskRunning = MyAsusNativeControl.IsCrystalDiskInfoRunning();
             _processWatchTimer = new System.Timers.Timer(1000);
-            _processWatchTimer.Elapsed += (_, _) => RefreshAiCameraStatusNow(forcePushToOmni: false);
+            _processWatchTimer.Elapsed += (_, _) => RefreshLiveAppStatusesNow(forceUi: false);
             _processWatchTimer.Start();
         }
 
@@ -86,17 +92,34 @@ namespace GHelper.Omni
 
         public static void RefreshAiCameraStatusNow(bool forcePushToOmni = false)
         {
-            bool running = MyAsusNativeControl.IsAiStudioCameraRunning();
-            bool changed = running != _lastAiCameraRunning;
-            _lastAiCameraRunning = running;
+            RefreshLiveAppStatusesNow(forceUi: forcePushToOmni, forcePushToOmni: forcePushToOmni);
+        }
 
-            if (changed || forcePushToOmni)
+        public static void RefreshLiveAppStatusesNow(bool forceUi = false, bool forcePushToOmni = false)
+        {
+            bool cam = MyAsusNativeControl.IsAiStudioCameraRunning();
+            bool yog = MyAsusNativeControl.IsYogurtRunning();
+            bool sys = MyAsusNativeControl.IsSystemInformerRunning();
+            bool cdi = MyAsusNativeControl.IsCrystalDiskInfoRunning();
+
+            bool camChanged = cam != _lastAiCameraRunning;
+            bool anyChanged = camChanged
+                || yog != _lastYogurtRunning
+                || sys != _lastSysInformerRunning
+                || cdi != _lastCrystalDiskRunning;
+
+            _lastAiCameraRunning = cam;
+            _lastYogurtRunning = yog;
+            _lastSysInformerRunning = sys;
+            _lastCrystalDiskRunning = cdi;
+
+            if (anyChanged || forceUi)
             {
                 RaiseStateUpdated();
-                if (!_suppressOutbound)
-                {
-                    PushPatchAsync(new UnifiedSyncPatchDto());
-                }
+            }
+            if ((camChanged || forcePushToOmni) && !_suppressOutbound)
+            {
+                PushPatchAsync(new UnifiedSyncPatchDto());
             }
         }
 
@@ -210,6 +233,26 @@ namespace GHelper.Omni
                         else if (body.Contains("run_pc_boost", StringComparison.OrdinalIgnoreCase))
                         {
                             _ = RunBoostAndSyncAsync("omni");
+                        }
+                        else if (body.Contains("open_yogurt", StringComparison.OrdinalIgnoreCase))
+                        {
+                            MyAsusNativeControl.LaunchYogurt();
+                        }
+                        else if (body.Contains("open_bottom", StringComparison.OrdinalIgnoreCase))
+                        {
+                            MyAsusNativeControl.LaunchBottom();
+                        }
+                        else if (body.Contains("open_rclone", StringComparison.OrdinalIgnoreCase))
+                        {
+                            MyAsusNativeControl.LaunchRcloneTerminal();
+                        }
+                        else if (body.Contains("open_crystaldiskinfo", StringComparison.OrdinalIgnoreCase))
+                        {
+                            MyAsusNativeControl.LaunchCrystalDiskInfo();
+                        }
+                        else if (body.Contains("open_system_informer", StringComparison.OrdinalIgnoreCase))
+                        {
+                            MyAsusNativeControl.LaunchSystemInformer();
                         }
                         respJson = "{\"ok\":true}";
                     }

@@ -73,6 +73,14 @@ namespace GHelper
         private RButton buttonQuickTaskbarHide = default!;
         private RButton buttonQuickTaskbarTrans = default!;
         private RButton buttonQuickKbdSleep = default!;
+
+        private Panel panelToolsQuick = default!;
+        private RButton buttonToolYogurt = default!;
+        private RButton buttonToolSysInformer = default!;
+        private RButton buttonToolCrystalDisk = default!;
+        private RButton buttonToolBottom = default!;
+        private RButton buttonToolRclone = default!;
+        private RButton buttonToolTaskMgr = default!;
         private int _baseFormWidth = 0;
 
         static long lastRefresh;
@@ -588,12 +596,94 @@ namespace GHelper
             panelMyAsusQuick.Controls.Add(tableQuick);
             panelMyAsusQuick.Controls.Add(quickTitlePanel);
 
+            // 3. Custom Apps & System Tools panel (Yogurt, System Informer, CrystalDiskInfo, bottom, rclone, TaskMgr)
+            panelToolsQuick = new Panel
+            {
+                AutoSize = true,
+                AutoSizeMode = AutoSizeMode.GrowAndShrink,
+                Dock = DockStyle.Top,
+                Margin = new Padding(0),
+                Name = "panelToolsQuick",
+                Padding = new Padding(20, 8, 20, 12),
+            };
+
+            var toolsTitlePanel = new Panel
+            {
+                Dock = DockStyle.Top,
+                Height = 44,
+                Padding = new Padding(4, 4, 4, 4),
+            };
+            var lblToolsTitle = new Label
+            {
+                AutoSize = true,
+                Dock = DockStyle.Left,
+                Font = new Font("Segoe UI Semibold", 9.5F, FontStyle.Bold),
+                Text = "Custom Apps & System Tools",
+                UseMnemonic = false,
+                TextAlign = ContentAlignment.MiddleLeft,
+            };
+            toolsTitlePanel.Controls.Add(lblToolsTitle);
+
+            var tableTools = new TableLayoutPanel
+            {
+                AutoSize = true,
+                AutoSizeMode = AutoSizeMode.GrowAndShrink,
+                ColumnCount = 3,
+                RowCount = 2,
+                Dock = DockStyle.Top,
+                Margin = new Padding(0),
+                Padding = new Padding(3, 2, 3, 2),
+            };
+            tableTools.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 33.33F));
+            tableTools.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 33.33F));
+            tableTools.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 33.34F));
+            tableTools.RowStyles.Add(new RowStyle(SizeType.Absolute, 56F));
+            tableTools.RowStyles.Add(new RowStyle(SizeType.Absolute, 56F));
+
+            buttonToolYogurt = MakeBtn("Yogurt", Color.FromArgb(244, 114, 182));
+            buttonToolSysInformer = MakeBtn("Sys Informer", Color.FromArgb(58, 174, 239));
+            buttonToolCrystalDisk = MakeBtn("CrystalDisk", Color.FromArgb(34, 211, 238));
+            buttonToolBottom = MakeBtn("bottom (btm)", Color.FromArgb(16, 185, 129));
+            buttonToolRclone = MakeBtn("rclone CLI", Color.FromArgb(245, 158, 11));
+            buttonToolTaskMgr = MakeBtn("Task Manager", colorGray);
+
+            buttonToolYogurt.Click += (_, _) =>
+            {
+                MyAsusNativeControl.LaunchYogurt();
+                Task.Delay(600).ContinueWith(_ => OmniSyncBridge.RefreshLiveAppStatusesNow(forceUi: true));
+            };
+            buttonToolSysInformer.Click += (_, _) =>
+            {
+                MyAsusNativeControl.LaunchSystemInformer();
+                Task.Delay(600).ContinueWith(_ => OmniSyncBridge.RefreshLiveAppStatusesNow(forceUi: true));
+            };
+            buttonToolCrystalDisk.Click += (_, _) =>
+            {
+                MyAsusNativeControl.LaunchCrystalDiskInfo();
+                Task.Delay(800).ContinueWith(_ => OmniSyncBridge.RefreshLiveAppStatusesNow(forceUi: true));
+            };
+            buttonToolBottom.Click += (_, _) => MyAsusNativeControl.LaunchBottom();
+            buttonToolRclone.Click += (_, _) => MyAsusNativeControl.LaunchRcloneTerminal();
+            buttonToolTaskMgr.Click += (_, _) => MyAsusNativeControl.OpenTaskManager();
+
+            tableTools.Controls.Add(buttonToolYogurt, 0, 0);
+            tableTools.Controls.Add(buttonToolSysInformer, 1, 0);
+            tableTools.Controls.Add(buttonToolCrystalDisk, 2, 0);
+            tableTools.Controls.Add(buttonToolBottom, 0, 1);
+            tableTools.Controls.Add(buttonToolRclone, 1, 1);
+            tableTools.Controls.Add(buttonToolTaskMgr, 2, 1);
+
+            panelToolsQuick.Controls.Add(tableTools);
+            panelToolsQuick.Controls.Add(toolsTitlePanel);
+
             // Insert right after panelBattery (before panelStartup / panelFooter in DockStyle.Top stacking order)
             int batIndex = Controls.GetChildIndex(panelBattery);
+            Controls.Add(panelToolsQuick);
+            Controls.SetChildIndex(panelToolsQuick, Math.Max(0, batIndex));
             Controls.Add(panelMyAsusQuick);
-            Controls.SetChildIndex(panelMyAsusQuick, Math.Max(0, batIndex));
+            Controls.SetChildIndex(panelMyAsusQuick, Math.Max(0, batIndex + 1));
             Controls.Add(panelOmni);
-            Controls.SetChildIndex(panelOmni, Math.Max(0, batIndex + 1));
+            Controls.SetChildIndex(panelOmni, Math.Max(0, batIndex + 2));
         }
 
         /// <summary>
@@ -767,6 +857,22 @@ namespace GHelper
                     "ac_and_battery" => $"Kbd: All {mins}m",
                     _ => $"Kbd: Bat {mins}m",
                 };
+            }
+
+            if (buttonToolYogurt != null)
+            {
+                bool yogOn = MyAsusNativeControl.IsYogurtRunning();
+                buttonToolYogurt.Activated = yogOn;
+                buttonToolYogurt.Text = yogOn ? "Yogurt ● ON" : "Yogurt";
+
+                bool sysOn = MyAsusNativeControl.IsSystemInformerRunning();
+                buttonToolSysInformer.Activated = sysOn;
+                buttonToolSysInformer.Text = sysOn ? "SysInfo ● ON" : "Sys Informer";
+
+                bool cdiOn = MyAsusNativeControl.IsCrystalDiskInfoRunning();
+                bool cdiInst = MyAsusNativeControl.FindCrystalDiskInfoExe() != null;
+                buttonToolCrystalDisk.Activated = cdiOn;
+                buttonToolCrystalDisk.Text = cdiOn ? "DiskInfo ● ON" : (cdiInst ? "CrystalDisk" : "DiskInfo (N/A)");
             }
         }
 

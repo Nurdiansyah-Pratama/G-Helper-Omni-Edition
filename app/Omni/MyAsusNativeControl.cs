@@ -800,6 +800,284 @@ namespace GHelper.Omni
             };
         }
 
+        /* ======================== Custom Apps & System Tools ======================== */
+
+        private static bool IsProcessRunningAny(params string[] names)
+        {
+            foreach (var name in names)
+            {
+                Process[]? procs = null;
+                try
+                {
+                    procs = Process.GetProcessesByName(name);
+                    foreach (var p in procs)
+                    {
+                        try { if (!p.HasExited) return true; }
+                        catch { return true; }
+                    }
+                }
+                catch { }
+                finally
+                {
+                    if (procs != null)
+                        foreach (var p in procs) { try { p.Dispose(); } catch { } }
+                }
+            }
+            return false;
+        }
+
+        private static bool FocusProcessWindowAny(params string[] names)
+        {
+            foreach (var name in names)
+            {
+                Process[]? procs = null;
+                try
+                {
+                    procs = Process.GetProcessesByName(name);
+                    foreach (var p in procs)
+                    {
+                        try
+                        {
+                            if (p.HasExited) continue;
+                            if (p.MainWindowHandle != IntPtr.Zero)
+                            {
+                                ShowWindow(p.MainWindowHandle, SW_RESTORE);
+                                SetForegroundWindow(p.MainWindowHandle);
+                                return true;
+                            }
+                        }
+                        catch { }
+                    }
+                }
+                catch { }
+                finally
+                {
+                    if (procs != null)
+                        foreach (var p in procs) { try { p.Dispose(); } catch { } }
+                }
+            }
+            return false;
+        }
+
+        public static string? FindYogurtExe()
+        {
+            string local = Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData);
+            string profile = Environment.GetFolderPath(Environment.SpecialFolder.UserProfile);
+            string[] candidates =
+            {
+                Path.Combine(local, "Programs", "Yogurt", "Yogurt.exe"),
+                Path.Combine(profile, ".gemini", "antigravity", "scratch", "yogurt-custom", "app", "dist", "Yogurt-windows-x64.exe"),
+            };
+            return candidates.FirstOrDefault(File.Exists);
+        }
+
+        public static bool IsYogurtRunning() => IsProcessRunningAny("Yogurt");
+
+        public static bool LaunchYogurt()
+        {
+            if (FocusProcessWindowAny("Yogurt"))
+            {
+                OmniSyncBridge.RefreshLiveAppStatusesNow(forceUi: true);
+                return true;
+            }
+            var exe = FindYogurtExe();
+            if (string.IsNullOrEmpty(exe)) return false;
+            try
+            {
+                var proc = Process.Start(new ProcessStartInfo(exe)
+                {
+                    WorkingDirectory = Path.GetDirectoryName(exe) ?? "",
+                    UseShellExecute = false,
+                });
+                if (proc != null)
+                {
+                    try
+                    {
+                        proc.EnableRaisingEvents = true;
+                        proc.Exited += (_, _) =>
+                        {
+                            try { proc.Dispose(); } catch { }
+                            Task.Delay(150).ContinueWith(_ => OmniSyncBridge.RefreshLiveAppStatusesNow(forceUi: true));
+                        };
+                    }
+                    catch { try { proc.Dispose(); } catch { } }
+                }
+                return true;
+            }
+            catch (Exception ex) { Logger.WriteLine("LaunchYogurt: " + ex.Message); return false; }
+        }
+
+        public static string? FindBottomExe()
+        {
+            string local = Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData);
+            string primary = Path.Combine(local, "Apps", "bottom", "bin", "btm.exe");
+            if (File.Exists(primary)) return primary;
+            return FindOnPath("btm.exe");
+        }
+
+        public static bool LaunchBottom()
+        {
+            var exe = FindBottomExe();
+            if (string.IsNullOrEmpty(exe)) return false;
+            try
+            {
+                var wt = FindOnPath("wt.exe");
+                if (!string.IsNullOrEmpty(wt))
+                {
+                    Process.Start(new ProcessStartInfo(wt, $"--title \"bottom (btm)\" \"{exe}\"")
+                    {
+                        UseShellExecute = true,
+                    });
+                }
+                else
+                {
+                    Process.Start(new ProcessStartInfo(exe)
+                    {
+                        WorkingDirectory = Path.GetDirectoryName(exe) ?? "",
+                        UseShellExecute = true,
+                    });
+                }
+                return true;
+            }
+            catch (Exception ex) { Logger.WriteLine("LaunchBottom: " + ex.Message); return false; }
+        }
+
+        public static string? FindRcloneExe()
+        {
+            string local = Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData);
+            string wingetRoot = Path.Combine(local, "Microsoft", "WinGet", "Packages", "Rclone.Rclone_Microsoft.Winget.Source_8wekyb3d8bbwe");
+            try
+            {
+                if (Directory.Exists(wingetRoot))
+                {
+                    foreach (var f in Directory.EnumerateFiles(wingetRoot, "rclone.exe", SearchOption.AllDirectories))
+                        return f;
+                }
+            }
+            catch { }
+            return FindOnPath("rclone.exe");
+        }
+
+        public static bool LaunchRcloneTerminal()
+        {
+            var exe = FindRcloneExe();
+            if (string.IsNullOrEmpty(exe)) return false;
+            try
+            {
+                string dir = Path.GetDirectoryName(exe) ?? "";
+                string psCmd = $"$env:Path = '{dir};' + $env:Path; Write-Host '=== rclone Cloud Sync CLI ===' -ForegroundColor Cyan; & '{exe}' version | Select-Object -First 2; Write-Host ''; Write-Host 'Remotes terkonfigurasi:' -ForegroundColor Yellow; $r = & '{exe}' listremotes; if ($r) {{ $r }} else {{ Write-Host '  (belum ada remote - ketik: rclone config)' -ForegroundColor DarkGray }}; Write-Host ''; Write-Host 'Perintah cepat: rclone config | rclone sync | rclone rcd --rc-web-gui' -ForegroundColor Green";
+                var wt = FindOnPath("wt.exe");
+                if (!string.IsNullOrEmpty(wt))
+                {
+                    Process.Start(new ProcessStartInfo(wt, $"--title \"rclone CLI\" powershell.exe -NoExit -Command \"{psCmd}\"")
+                    {
+                        UseShellExecute = true,
+                    });
+                }
+                else
+                {
+                    Process.Start(new ProcessStartInfo("powershell.exe", $"-NoExit -Command \"{psCmd}\"")
+                    {
+                        UseShellExecute = true,
+                    });
+                }
+                return true;
+            }
+            catch (Exception ex) { Logger.WriteLine("LaunchRcloneTerminal: " + ex.Message); return false; }
+        }
+
+        public static string? FindCrystalDiskInfoExe()
+        {
+            string local = Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData);
+            string[] candidates =
+            {
+                Path.Combine(local, "Programs", "CrystalDiskInfo", "DiskInfo64.exe"),
+                @"C:\Program Files\CrystalDiskInfo\DiskInfo64.exe",
+                @"C:\Program Files (x86)\CrystalDiskInfo\DiskInfo64.exe",
+                Path.Combine(local, "Programs", "CrystalDiskInfo", "DiskInfo64A.exe"),
+            };
+            return candidates.FirstOrDefault(File.Exists);
+        }
+
+        public static bool IsCrystalDiskInfoRunning() => IsProcessRunningAny("DiskInfo64", "DiskInfo64A", "DiskInfo32");
+
+        public static bool LaunchCrystalDiskInfo()
+        {
+            if (FocusProcessWindowAny("DiskInfo64", "DiskInfo64A", "DiskInfo32"))
+            {
+                OmniSyncBridge.RefreshLiveAppStatusesNow(forceUi: true);
+                return true;
+            }
+            var exe = FindCrystalDiskInfoExe();
+            if (string.IsNullOrEmpty(exe)) return false;
+            try
+            {
+                Process.Start(new ProcessStartInfo(exe)
+                {
+                    WorkingDirectory = Path.GetDirectoryName(exe) ?? "",
+                    UseShellExecute = true,
+                });
+                return true;
+            }
+            catch (Exception ex) { Logger.WriteLine("LaunchCrystalDiskInfo: " + ex.Message); return false; }
+        }
+
+        public static string? FindSystemInformerExe()
+        {
+            string local = Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData);
+            string[] candidates =
+            {
+                @"C:\Program Files\SystemInformer\SystemInformer.exe",
+                @"C:\Program Files (x86)\SystemInformer\SystemInformer.exe",
+                Path.Combine(local, "Programs", "SystemInformer", "SystemInformer.exe"),
+            };
+            return candidates.FirstOrDefault(File.Exists);
+        }
+
+        public static bool IsSystemInformerRunning() => IsProcessRunningAny("SystemInformer");
+
+        public static bool LaunchSystemInformer()
+        {
+            if (FocusProcessWindowAny("SystemInformer"))
+            {
+                OmniSyncBridge.RefreshLiveAppStatusesNow(forceUi: true);
+                return true;
+            }
+            var exe = FindSystemInformerExe();
+            if (string.IsNullOrEmpty(exe)) return false;
+            try
+            {
+                Process.Start(new ProcessStartInfo(exe)
+                {
+                    WorkingDirectory = Path.GetDirectoryName(exe) ?? "",
+                    UseShellExecute = true,
+                });
+                return true;
+            }
+            catch (Exception ex) { Logger.WriteLine("LaunchSystemInformer: " + ex.Message); return false; }
+        }
+
+        public static void OpenTaskManager()
+        {
+            try { Process.Start(new ProcessStartInfo("taskmgr.exe") { UseShellExecute = true }); }
+            catch (Exception ex) { Logger.WriteLine("OpenTaskManager: " + ex.Message); }
+        }
+
+        private static string? FindOnPath(string fileName)
+        {
+            try
+            {
+                var pathEnv = Environment.GetEnvironmentVariable("PATH") ?? "";
+                foreach (var dir in pathEnv.Split(Path.PathSeparator, StringSplitOptions.RemoveEmptyEntries))
+                {
+                    var full = Path.Combine(dir.Trim(), fileName);
+                    if (File.Exists(full)) return full;
+                }
+            }
+            catch { }
+            return null;
+        }
+
         /* ======================== Visual / Gamut String Mappers ======================== */
 
         public static string VisualEnumToString(int visual)

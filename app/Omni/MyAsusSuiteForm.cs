@@ -1,66 +1,99 @@
-using GHelper.Display;
 using GHelper.Mode;
 using GHelper.UI;
 using NAudio.CoreAudioApi;
+using System.Drawing.Drawing2D;
 
 namespace GHelper.Omni
 {
     /// <summary>
-    /// Complete MyASUS + OLED Care + Input + Audio + AI Studio Camera Suite inside G-Helper Omni Edition.
-    /// Every setting syncs live 2-way with Omni Assistant (chat + panel).
+    /// Modern DPI-aware MyASUS Suite & Omni Sync control panel inside G-Helper Omni Edition.
+    /// Styled with sleek dark MyASUS accent-stripe cards, pill toggle switches, sticky header,
+    /// and smooth Windows 11 vertical scrolling — synced live 2-way with Omni Assistant.
     /// </summary>
     public sealed class MyAsusSuiteForm : RForm
     {
+        private readonly float _dpi;
         private bool _updatingUi = false;
 
-        // Top Control Mode + Sync bar
-        private readonly Label _lblSyncStatus = new();
+        private SmoothScrollPanel _scrollHost = default!;
+        private Panel _contentStack = default!;
+
+        // Sticky Header: Control Mode & Live Status
+        private readonly Label _lblSyncBadge = new();
         private readonly RButton _btnModeAuto = new();
         private readonly RButton _btnModeManual = new();
         private readonly RButton _btnOpenOmniChat = new();
 
-        // Fan Profile
+        // Card 1: Fan Profile
         private readonly RButton _btnFanWhisper = new();
         private readonly RButton _btnFanStandard = new();
         private readonly RButton _btnFanPerformance = new();
 
-        // OLED Care & Display Visual
-        private readonly RCheckBox _chkPixelRefresh = new();
-        private readonly RCheckBox _chkTaskbarHide = new();
-        private readonly RCheckBox _chkTaskbarTrans = new();
-        private readonly RCheckBox _chkTru2Life = new();
-        private readonly RCheckBox _chkTargetMode = new();
+        // Card 2: OLED Care
+        private readonly RButton _btnPixelRefresh = new();
+        private readonly RButton _btnTaskbarHide = new();
+        private readonly RButton _btnTaskbarTrans = new();
 
-        // Input Device Settings & Keyboard Backlight Sleep
-        private readonly RCheckBox _chkTouchpad = new();
-        private readonly RCheckBox _chkFnLock = new();
-        private readonly RComboBox _comboKbdSleepMode = new();
+        // Card 3: Display Enhancement
+        private readonly RButton _btnTru2Life = new();
+        private readonly RButton _btnTargetMode = new();
+
+        // Card 4: Input & Keyboard Sleep
+        private readonly RButton _btnTouchpad = new();
+        private readonly RButton _btnFnLock = new();
+        private readonly RButton _btnKbdNever = new();
+        private readonly RButton _btnKbdAll = new();
+        private readonly RButton _btnKbdBat = new();
         private readonly RComboBox _comboKbdTimeout = new();
 
-        // AI Studio Camera & Audio
-        private readonly RComboBox _comboCameraMode = new();
+        // Card 5: AI Studio Camera
         private readonly RButton _btnOpenAiCamera = new();
+        private readonly RButton _btnCamOff = new();
+        private readonly RButton _btnCamLight = new();
+        private readonly RButton _btnCamBlur = new();
+        private readonly RButton _btnCamMotion = new();
+
+        // Card 6: Audio & Noise-Canceling
         private readonly RComboBox _comboMicDevice = new();
         private readonly RComboBox _comboSpkDevice = new();
-        private readonly RCheckBox _chkMicMute = new();
-        private readonly RCheckBox _chkSpkMute = new();
+        private readonly RButton _btnMicMute = new();
+        private readonly RButton _btnSpkMute = new();
         private readonly Label _lblMyAsusAudio = new();
         private readonly RButton _btnOpenMyAsus = new();
 
+        private static readonly Color CardBg = Color.FromArgb(36, 36, 36);
+        private static readonly Color CardBorder = Color.FromArgb(56, 56, 56);
+        private static readonly Color HeaderBg = Color.FromArgb(24, 24, 24);
+        private static readonly Color MutedText = Color.FromArgb(165, 165, 165);
+        private static readonly Color AccentBlue = Color.FromArgb(58, 174, 239);
+        private static readonly Color AccentGreen = Color.FromArgb(16, 185, 129);
+        private static readonly Color AccentIndigo = Color.FromArgb(115, 125, 255);
+        private static readonly Color AccentAmber = Color.FromArgb(245, 158, 11);
+        private static readonly Color AccentPurple = Color.FromArgb(168, 85, 247);
+        private static readonly Color AccentCyan = Color.FromArgb(34, 211, 238);
+
         public MyAsusSuiteForm()
         {
-            Text = "MyASUS Suite & Omni Sync — VivoBook S5402ZA";
+            _dpi = Math.Max(1.0f, DeviceDpi / 96f);
+
+            Text = "MyASUS Suite — G-Helper Omni Edition";
             FormBorderStyle = FormBorderStyle.FixedSingle;
             MaximizeBox = false;
-            MinimizeBox = false;
+            MinimizeBox = true;
+            ShowIcon = false;
             ShowInTaskbar = true;
             StartPosition = FormStartPosition.CenterScreen;
-            ClientSize = new Size(575, 680);
-            AutoScroll = false;
-            Padding = new Padding(12);
+            AutoScaleMode = AutoScaleMode.None;
+            DoubleBuffered = true;
+
+            var screen = Screen.PrimaryScreen ?? Screen.FromControl(this);
+            int targetW = Math.Min(S(680), (int)(screen.WorkingArea.Width * 0.88));
+            int targetH = Math.Min(S(660), (int)(screen.WorkingArea.Height * 0.82));
+            ClientSize = new Size(targetW, targetH);
 
             BuildLayout();
             InitTheme(false);
+            ApplyCustomDarkPolish();
             WireEvents();
             RefreshFromCurrentState();
 
@@ -68,226 +101,652 @@ namespace GHelper.Omni
             FormClosed += (_, _) => OmniSyncBridge.StateUpdated -= OnBridgeUpdated;
         }
 
+        private int S(int px96) => (int)Math.Round(px96 * _dpi);
+
         private void OnBridgeUpdated()
         {
             if (IsDisposed || !IsHandleCreated) return;
             BeginInvoke(RefreshFromCurrentState);
         }
 
-        private Panel CreateSectionCard(string title, string subtitle, out FlowLayoutPanel body)
-        {
-            var card = new Panel
-            {
-                AutoSize = true,
-                AutoSizeMode = AutoSizeMode.GrowAndShrink,
-                Width = 512,
-                Padding = new Padding(12, 10, 12, 10),
-                Margin = new Padding(0, 0, 0, 10),
-                BackColor = Color.FromArgb(36, 36, 36),
-            };
-
-            var stack = new FlowLayoutPanel
-            {
-                FlowDirection = FlowDirection.TopDown,
-                WrapContents = false,
-                AutoSize = true,
-                AutoSizeMode = AutoSizeMode.GrowAndShrink,
-                Width = 486,
-                Margin = new Padding(0),
-            };
-
-            var lblTitle = new Label
-            {
-                Text = title,
-                AutoSize = true,
-                Font = new Font("Segoe UI Semibold", 10F, FontStyle.Bold),
-                ForeColor = Color.White,
-                Margin = new Padding(0, 0, 0, 2),
-            };
-            stack.Controls.Add(lblTitle);
-
-            if (!string.IsNullOrWhiteSpace(subtitle))
-            {
-                var lblSub = new Label
-                {
-                    Text = subtitle,
-                    AutoSize = true,
-                    MaximumSize = new Size(480, 0),
-                    Font = new Font("Segoe UI", 8.3F),
-                    ForeColor = Color.FromArgb(175, 175, 175),
-                    Margin = new Padding(0, 0, 0, 6),
-                };
-                stack.Controls.Add(lblSub);
-            }
-
-            body = stack;
-            card.Controls.Add(stack);
-            return card;
-        }
-
-        private static RButton StyleButton(RButton btn, string text, int width, int height, Color borderColor)
-        {
-            btn.Text = text;
-            btn.Size = new Size(width, height);
-            btn.BorderColor = borderColor;
-            btn.Font = new Font("Segoe UI Semibold", 8.8F);
-            btn.Margin = new Padding(0, 2, 8, 2);
-            return btn;
-        }
-
-        private static RCheckBox StyleCheck(RCheckBox chk, string text)
-        {
-            chk.Text = text;
-            chk.AutoSize = true;
-            chk.Font = new Font("Segoe UI", 9F);
-            chk.ForeColor = Color.FromArgb(235, 235, 235);
-            chk.Margin = new Padding(0, 3, 0, 3);
-            return chk;
-        }
+        /* ======================== Layout Builder ======================== */
 
         private void BuildLayout()
         {
-            var scrollHost = new SmoothScrollPanel
+            SuspendLayout();
+            BackColor = Color.FromArgb(26, 26, 26);
+
+            // 1. Sticky Top Header Bar
+            var header = new Panel
             {
-                Dock = DockStyle.Fill,
-                Padding = new Padding(2, 2, 6, 8),
+                Dock = DockStyle.Top,
+                Height = S(104),
+                BackColor = HeaderBg,
+                Padding = new Padding(S(18), S(12), S(18), S(12)),
+            };
+            header.Paint += (_, e) =>
+            {
+                using var pen = new Pen(Color.FromArgb(52, 52, 52), 1);
+                e.Graphics.DrawLine(pen, 0, header.Height - 1, header.Width, header.Height - 1);
             };
 
-            var root = new FlowLayoutPanel
+            var topRow = new TableLayoutPanel
+            {
+                Dock = DockStyle.Top,
+                Height = S(36),
+                ColumnCount = 2,
+                RowCount = 1,
+                BackColor = Color.Transparent,
+                Margin = new Padding(0),
+            };
+            topRow.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 58F));
+            topRow.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 42F));
+
+            var lblHeadTitle = new Label
+            {
+                Text = "MyASUS Suite & Omni Sync",
+                UseMnemonic = false,
+                Dock = DockStyle.Fill,
+                Font = new Font("Segoe UI Semibold", 11.5F, FontStyle.Bold),
+                ForeColor = Color.White,
+                TextAlign = ContentAlignment.MiddleLeft,
+            };
+
+            _lblSyncBadge.UseMnemonic = false;
+            _lblSyncBadge.Dock = DockStyle.Fill;
+            _lblSyncBadge.Font = new Font("Segoe UI Semibold", 8.8F);
+            _lblSyncBadge.TextAlign = ContentAlignment.MiddleRight;
+
+            topRow.Controls.Add(lblHeadTitle, 0, 0);
+            topRow.Controls.Add(_lblSyncBadge, 1, 0);
+
+            var modeGrid = MakeEqualGrid(3, S(38), topMargin: S(6));
+            ConfigureButton(_btnModeAuto, "Auto (Omni)", AccentGreen);
+            ConfigureButton(_btnModeManual, "Manual", AccentAmber);
+            ConfigureButton(_btnOpenOmniChat, "Buka Omni Chat", AccentBlue);
+            SetRowButtonMargins(_btnModeAuto, _btnModeManual, _btnOpenOmniChat);
+            modeGrid.Controls.Add(_btnModeAuto, 0, 0);
+            modeGrid.Controls.Add(_btnModeManual, 1, 0);
+            modeGrid.Controls.Add(_btnOpenOmniChat, 2, 0);
+
+            header.Controls.Add(modeGrid);
+            header.Controls.Add(topRow);
+
+            // 2. Smooth Scrollable Content Viewport
+            _scrollHost = new SmoothScrollPanel
+            {
+                Dock = DockStyle.Fill,
+                BackColor = Color.FromArgb(26, 26, 26),
+                Padding = new Padding(S(16), S(12), S(12), S(16)),
+                AutoScrollMargin = new Size(0, S(14)),
+            };
+
+            _contentStack = new Panel
             {
                 Dock = DockStyle.Top,
                 AutoSize = true,
                 AutoSizeMode = AutoSizeMode.GrowAndShrink,
-                FlowDirection = FlowDirection.TopDown,
-                WrapContents = false,
-                Padding = new Padding(2),
+                BackColor = Color.Transparent,
+                Padding = new Padding(0),
             };
 
-            // 1. Omni Control Mode & Live Sync
-            var cardMode = CreateSectionCard(
-                "Mode Kontrol Global (Omni Assistant ↔ G-Helper)",
-                "Ubah dari sini atau langsung lewat chat Omni — keduanya otomatis sinkron real-time.",
-                out var modeBody);
-
-            _lblSyncStatus.AutoSize = true;
-            _lblSyncStatus.Font = new Font("Segoe UI Semibold", 8.5F);
-            _lblSyncStatus.Margin = new Padding(0, 0, 0, 6);
-            modeBody.Controls.Add(_lblSyncStatus);
-
-            var rowMode = new FlowLayoutPanel { AutoSize = true, WrapContents = false, Margin = new Padding(0) };
-            rowMode.Controls.Add(StyleButton(_btnModeAuto, "Otomatis (Omni)", 152, 34, colorEco));
-            rowMode.Controls.Add(StyleButton(_btnModeManual, "Manual", 145, 34, colorCustom));
-            rowMode.Controls.Add(StyleButton(_btnOpenOmniChat, "Buka Omni Chat", 155, 34, colorStandard));
-            modeBody.Controls.Add(rowMode);
-            root.Controls.Add(cardMode);
-
-            // 2. Fan Profile (MyASUS 3-mode)
-            var cardFan = CreateSectionCard(
-                "Fan Profile (MyASUS / ATKACPI)",
-                "Performance (Turbo), Standard (Balanced), atau Whisper (Silent).",
-                out var fanBody);
-
-            var rowFan = new FlowLayoutPanel { AutoSize = true, WrapContents = false, Margin = new Padding(0) };
-            rowFan.Controls.Add(StyleButton(_btnFanWhisper, "Whisper / Silent", 152, 34, colorEco));
-            rowFan.Controls.Add(StyleButton(_btnFanStandard, "Standard / Balanced", 152, 34, colorStandard));
-            rowFan.Controls.Add(StyleButton(_btnFanPerformance, "Performance / Turbo", 152, 34, colorTurbo));
-            fanBody.Controls.Add(rowFan);
-            root.Controls.Add(cardFan);
-
-            // 3. ASUS OLED Care, Tru2Life & Target Mode
-            var cardOled = CreateSectionCard(
-                "ASUS OLED Care, Tru2Life & Target Mode",
-                "Pixel Shift permanen aktif dari firmware. Semua kontrol di bawah berjalan 100% native.",
-                out var oledBody);
-
-            oledBody.Controls.Add(StyleCheck(_chkPixelRefresh, "OLED Pixel Refresh — Screen saver OLED setelah idle 30 menit"));
-            oledBody.Controls.Add(StyleCheck(_chkTaskbarHide, "Automatically hide Windows taskbar in desktop mode"));
-            oledBody.Controls.Add(StyleCheck(_chkTaskbarTrans, "Windows taskbar transparency effect"));
-            oledBody.Controls.Add(StyleCheck(_chkTru2Life, "Tru2Life — Optimasi ketajaman & kontras video (Intel IGCL native)"));
-            oledBody.Controls.Add(StyleCheck(_chkTargetMode, "Target Mode — Redupkan area non-aktif, fokus ke jendela aktif"));
-            root.Controls.Add(cardOled);
-
-            // 4. Input Device Settings & Keyboard Backlight Sleep
-            var cardInput = CreateSectionCard(
-                "Input Device & Keyboard Backlight Sleep Mode",
-                "Kunci/buka Touchpad, Function Key (Fn-Lock), dan timer tidur lampu keyboard.",
-                out var inputBody);
-
-            inputBody.Controls.Add(StyleCheck(_chkTouchpad, "Touchpad Unlock (centang = aktif, hapus centang = kunci touchpad)"));
-            inputBody.Controls.Add(StyleCheck(_chkFnLock, "Locked Fn Key (F1–F12 jalankan hotkey; off = Normal F1–F12)"));
-
-            var rowKbd = new FlowLayoutPanel { AutoSize = true, WrapContents = false, Margin = new Padding(0, 6, 0, 0) };
-            _comboKbdSleepMode.DropDownStyle = ComboBoxStyle.DropDownList;
-            _comboKbdSleepMode.Width = 285;
-            _comboKbdSleepMode.Items.AddRange(new object[]
+            // Add cards in REVERSE order because DockStyle.Top stacks last-added at the top!
+            var cards = new List<Panel>
             {
-                "Do nothing (Always On)",
-                "While on battery or on AC power",
-                "While on battery power only",
-            });
-            _comboKbdSleepMode.Margin = new Padding(0, 0, 8, 0);
+                BuildFanCard(),
+                BuildOledCareCard(),
+                BuildDisplayEnhanceCard(),
+                BuildInputKeyboardCard(),
+                BuildCameraCard(),
+                BuildAudioCard(),
+            };
+
+            for (int i = cards.Count - 1; i >= 0; i--)
+            {
+                _contentStack.Controls.Add(cards[i]);
+            }
+
+            _scrollHost.Controls.Add(_contentStack);
+
+            Controls.Add(_scrollHost);
+            Controls.Add(header);
+
+            ResumeLayout(true);
+        }
+
+        private Panel BuildFanCard()
+        {
+            var card = CreateAccentCard(
+                "Fan Profile",
+                "Pilih profil kecepatan kipas pendingin (ATKACPI native, sinkron 2-arah ke G-Helper & Omni).",
+                AccentBlue,
+                out var body);
+
+            var grid = MakeEqualGrid(3, S(42), topMargin: S(4));
+            ConfigureButton(_btnFanWhisper, "Whisper / Silent", AccentGreen);
+            ConfigureButton(_btnFanStandard, "Standard / Balanced", AccentBlue);
+            ConfigureButton(_btnFanPerformance, "Performance / Turbo", colorTurbo);
+            SetRowButtonMargins(_btnFanWhisper, _btnFanStandard, _btnFanPerformance);
+            grid.Controls.Add(_btnFanWhisper, 0, 0);
+            grid.Controls.Add(_btnFanStandard, 1, 0);
+            grid.Controls.Add(_btnFanPerformance, 2, 0);
+
+            AddDockedTop(body, grid);
+            return card;
+        }
+
+        private Panel BuildOledCareCard()
+        {
+            var card = CreateAccentCard(
+                "ASUS OLED Care",
+                "Perlindungan layar OLED untuk mencegah burn-in dan menjaga kualitas panel jangka panjang.",
+                AccentGreen,
+                out var body,
+                headerBadgeText: "Pixel Shift: Permanen ON",
+                headerBadgeColor: AccentGreen);
+
+            AddDockedTop(body, CreateToggleRow(
+                "Pixel Refresh",
+                "Jalankan screen saver OLED khusus setelah idle 30 menit.",
+                _btnPixelRefresh, AccentBlue));
+
+            AddDockedTop(body, CreateDivider());
+
+            AddDockedTop(body, CreateToggleRow(
+                "Auto-hide Windows Taskbar",
+                "Sembunyikan taskbar otomatis di mode desktop untuk hindari gambar statis.",
+                _btnTaskbarHide, AccentBlue));
+
+            AddDockedTop(body, CreateDivider());
+
+            AddDockedTop(body, CreateToggleRow(
+                "Taskbar Transparency Effect",
+                "Aktifkan efek semi-transparan pada taskbar Windows.",
+                _btnTaskbarTrans, AccentBlue));
+
+            return card;
+        }
+
+        private Panel BuildDisplayEnhanceCard()
+        {
+            var card = CreateAccentCard(
+                "Visual Enhancement & Focus",
+                "Optimasi video Intel IGCL (Tru2Life) dan peredupan jendela non-aktif (Target Mode).",
+                AccentIndigo,
+                out var body);
+
+            AddDockedTop(body, CreateToggleRow(
+                "Tru2Life Video Enhancement",
+                "Optimalkan ketajaman dan kontras video secara native lewat Intel IGCL.",
+                _btnTru2Life, AccentIndigo));
+
+            AddDockedTop(body, CreateDivider());
+
+            AddDockedTop(body, CreateToggleRow(
+                "Target Mode",
+                "Pertahankan kecerahan jendela aktif sambil meredupkan area sekitar.",
+                _btnTargetMode, AccentPurple));
+
+            return card;
+        }
+
+        private Panel BuildInputKeyboardCard()
+        {
+            var card = CreateAccentCard(
+                "Input Device & Keyboard Backlight Sleep",
+                "Kunci/buka touchpad, atur perilaku tombol Fn, dan jadwal tidur lampu keyboard.",
+                AccentAmber,
+                out var body);
+
+            AddDockedTop(body, CreateToggleRow(
+                "Touchpad",
+                "Kunci untuk menonaktifkan input touchpad saat mengetik atau pakai mouse.",
+                _btnTouchpad, AccentGreen));
+
+            AddDockedTop(body, CreateDivider());
+
+            AddDockedTop(body, CreateToggleRow(
+                "Function Key (F1–F12)",
+                "Locked Fn = jalankan hotkey langsung; Normal Fn = fungsi F1–F12 standar.",
+                _btnFnLock, AccentBlue));
+
+            AddDockedTop(body, CreateDivider());
+
+            var subTitle = new Label
+            {
+                Text = "Keyboard Backlight Sleep Mode",
+                UseMnemonic = false,
+                AutoSize = true,
+                Font = new Font("Segoe UI Semibold", 9.2F),
+                ForeColor = Color.White,
+                Padding = new Padding(0, S(6), 0, S(4)),
+                Dock = DockStyle.Top,
+            };
+
+            var kbdRow = new TableLayoutPanel
+            {
+                Dock = DockStyle.Top,
+                Height = S(40),
+                ColumnCount = 4,
+                RowCount = 1,
+                BackColor = Color.Transparent,
+                Margin = new Padding(0, S(2), 0, 0),
+            };
+            kbdRow.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 25F));
+            kbdRow.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 26F));
+            kbdRow.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 25F));
+            kbdRow.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 24F));
+
+            ConfigureButton(_btnKbdNever, "Selalu Nyala", AccentAmber);
+            ConfigureButton(_btnKbdAll, "AC & Baterai", AccentAmber);
+            ConfigureButton(_btnKbdBat, "Baterai Saja", AccentAmber);
+            _btnKbdNever.Margin = new Padding(0, S(2), S(6), S(2));
+            _btnKbdAll.Margin = new Padding(S(2), S(2), S(6), S(2));
+            _btnKbdBat.Margin = new Padding(S(2), S(2), S(6), S(2));
 
             _comboKbdTimeout.DropDownStyle = ComboBoxStyle.DropDownList;
-            _comboKbdTimeout.Width = 155;
-            _comboKbdTimeout.Items.AddRange(new object[] { "1 Minute(s)", "3 Minute(s)", "5 Minute(s)", "10 Minute(s)", "15 Minute(s)", "30 Minute(s)" });
-
-            rowKbd.Controls.Add(_comboKbdSleepMode);
-            rowKbd.Controls.Add(_comboKbdTimeout);
-            inputBody.Controls.Add(rowKbd);
-            root.Controls.Add(cardInput);
-
-            // 5. AI Studio Camera & Audio Noise-Canceling
-            var cardCamAudio = CreateSectionCard(
-                "AI Studio Camera & Audio (Noise-Canceling)",
-                "Kontrol langsung efek AI Studio Camera (Lighting / Blur / Motion Tracking) & audio laptop.",
-                out var camBody);
-
-            var rowCam = new FlowLayoutPanel { AutoSize = true, WrapContents = false, Margin = new Padding(0, 0, 0, 6) };
-            _comboCameraMode.DropDownStyle = ComboBoxStyle.DropDownList;
-            _comboCameraMode.Width = 250;
-            _comboCameraMode.Items.AddRange(new object[]
+            _comboKbdTimeout.Dock = DockStyle.None;
+            _comboKbdTimeout.Anchor = AnchorStyles.Left | AnchorStyles.Right;
+            _comboKbdTimeout.Font = new Font("Segoe UI", 9.0F);
+            _comboKbdTimeout.Margin = new Padding(S(2), 0, 0, 0);
+            _comboKbdTimeout.Items.AddRange(new object[]
             {
-                "Off (Tanpa Efek)",
-                "Lighting Optimization",
-                "Background Blurring",
-                "Motion Tracking (Auto-Frame)",
+                "1 Menit", "3 Menit", "5 Menit", "10 Menit", "15 Menit", "30 Menit"
             });
-            _comboCameraMode.Margin = new Padding(0, 2, 10, 0);
-            rowCam.Controls.Add(_comboCameraMode);
-            rowCam.Controls.Add(StyleButton(_btnOpenAiCamera, "Buka AI Studio Camera", 200, 34, Color.MediumPurple));
-            camBody.Controls.Add(rowCam);
 
-            var lblMic = new Label { Text = "Input Microphone:", AutoSize = true, ForeColor = Color.LightGray, Font = new Font("Segoe UI", 8.5F) };
-            camBody.Controls.Add(lblMic);
-            _comboMicDevice.DropDownStyle = ComboBoxStyle.DropDownList;
-            _comboMicDevice.Width = 460;
-            camBody.Controls.Add(_comboMicDevice);
+            kbdRow.Controls.Add(_btnKbdNever, 0, 0);
+            kbdRow.Controls.Add(_btnKbdAll, 1, 0);
+            kbdRow.Controls.Add(_btnKbdBat, 2, 0);
+            kbdRow.Controls.Add(_comboKbdTimeout, 3, 0);
 
-            var lblSpk = new Label { Text = "Output Speaker:", AutoSize = true, ForeColor = Color.LightGray, Font = new Font("Segoe UI", 8.5F), Margin = new Padding(0, 4, 0, 0) };
-            camBody.Controls.Add(lblSpk);
-            _comboSpkDevice.DropDownStyle = ComboBoxStyle.DropDownList;
-            _comboSpkDevice.Width = 460;
-            camBody.Controls.Add(_comboSpkDevice);
+            AddDockedTop(body, subTitle);
+            AddDockedTop(body, kbdRow);
 
-            var rowMute = new FlowLayoutPanel { AutoSize = true, WrapContents = false, Margin = new Padding(0, 4, 0, 4) };
-            rowMute.Controls.Add(StyleCheck(_chkMicMute, "Mute Mikrofon"));
-            _chkSpkMute.Margin = new Padding(16, 3, 0, 3);
-            rowMute.Controls.Add(StyleCheck(_chkSpkMute, "Mute Speaker"));
-            camBody.Controls.Add(rowMute);
-
-            _lblMyAsusAudio.AutoSize = true;
-            _lblMyAsusAudio.MaximumSize = new Size(468, 0);
-            _lblMyAsusAudio.Font = new Font("Segoe UI", 8.2F);
-            _lblMyAsusAudio.ForeColor = Color.FromArgb(165, 200, 235);
-            _lblMyAsusAudio.Margin = new Padding(0, 2, 0, 6);
-            camBody.Controls.Add(_lblMyAsusAudio);
-
-            camBody.Controls.Add(StyleButton(_btnOpenMyAsus, "Buka MyASUS (Untuk Realtek AI Noise-Canceling / Gaze)", 460, 32, colorGray));
-            root.Controls.Add(cardCamAudio);
-
-            scrollHost.Controls.Add(root);
-            Controls.Add(scrollHost);
+            return card;
         }
+
+        private Panel BuildCameraCard()
+        {
+            var card = CreateAccentCard(
+                "AI Studio Camera",
+                "Pilih preset efek kamera AI (tersinkron ke AI_Studio_Camera.exe) atau buka aplikasinya langsung.",
+                AccentPurple,
+                out var body);
+
+            var topRow = new TableLayoutPanel
+            {
+                Dock = DockStyle.Top,
+                Height = S(42),
+                ColumnCount = 4,
+                RowCount = 1,
+                BackColor = Color.Transparent,
+                Margin = new Padding(0, S(2), 0, S(6)),
+            };
+            for (int i = 0; i < 4; i++) topRow.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 25F));
+
+            ConfigureButton(_btnCamOff, "Off", AccentPurple);
+            ConfigureButton(_btnCamLight, "Lighting", AccentPurple);
+            ConfigureButton(_btnCamBlur, "Bg Blur", AccentPurple);
+            ConfigureButton(_btnCamMotion, "Motion Track", AccentPurple);
+            SetRowButtonMargins(_btnCamOff, _btnCamLight, _btnCamBlur, _btnCamMotion);
+
+            topRow.Controls.Add(_btnCamOff, 0, 0);
+            topRow.Controls.Add(_btnCamLight, 1, 0);
+            topRow.Controls.Add(_btnCamBlur, 2, 0);
+            topRow.Controls.Add(_btnCamMotion, 3, 0);
+
+            var launchWrap = new Panel
+            {
+                Dock = DockStyle.Top,
+                Height = S(48),
+                Padding = new Padding(0, S(8), 0, 0),
+                BackColor = Color.Transparent,
+            };
+            ConfigureButton(_btnOpenAiCamera, "Buka AI Studio Camera", AccentPurple);
+            _btnOpenAiCamera.Dock = DockStyle.Fill;
+            _btnOpenAiCamera.Margin = new Padding(0);
+            launchWrap.Controls.Add(_btnOpenAiCamera);
+
+            AddDockedTop(body, topRow);
+            AddDockedTop(body, launchWrap);
+
+            return card;
+        }
+
+        private Panel BuildAudioCard()
+        {
+            var card = CreateAccentCard(
+                "Audio & AI Noise-Canceling",
+                "Perangkat mikrofon & speaker aktif beserta status Realtek AI Noise-Canceling dari MyASUS.",
+                AccentCyan,
+                out var body);
+
+            AddDockedTop(body, CreateAudioDeviceRow("Input Microphone", _comboMicDevice, _btnMicMute));
+            AddDockedTop(body, CreateAudioDeviceRow("Output Speaker", _comboSpkDevice, _btnSpkMute));
+
+            _lblMyAsusAudio.UseMnemonic = false;
+            _lblMyAsusAudio.AutoSize = true;
+            _lblMyAsusAudio.Dock = DockStyle.Top;
+            _lblMyAsusAudio.Font = new Font("Segoe UI", 8.5F);
+            _lblMyAsusAudio.ForeColor = Color.FromArgb(145, 205, 235);
+            _lblMyAsusAudio.Padding = new Padding(0, S(6), 0, S(8));
+            AddDockedTop(body, _lblMyAsusAudio);
+
+            var btnWrap = new Panel
+            {
+                Dock = DockStyle.Top,
+                Height = S(38),
+                BackColor = Color.Transparent,
+            };
+            ConfigureButton(_btnOpenMyAsus, "Buka MyASUS (Atur Realtek AI Noise-Canceling & Gaze)", colorGray);
+            _btnOpenMyAsus.Dock = DockStyle.Fill;
+            _btnOpenMyAsus.Margin = new Padding(0);
+            btnWrap.Controls.Add(_btnOpenMyAsus);
+            AddDockedTop(body, btnWrap);
+
+            return card;
+        }
+
+        /* ======================== UI Component Helpers ======================== */
+
+        private Panel CreateAccentCard(
+            string title,
+            string subtitle,
+            Color accentColor,
+            out Panel bodyContainer,
+            string? headerBadgeText = null,
+            Color? headerBadgeColor = null)
+        {
+            var outer = new Panel
+            {
+                Dock = DockStyle.Top,
+                AutoSize = true,
+                AutoSizeMode = AutoSizeMode.GrowAndShrink,
+                Padding = new Padding(0, 0, 0, S(12)),
+                BackColor = Color.Transparent,
+            };
+
+            var card = new Panel
+            {
+                Dock = DockStyle.Top,
+                AutoSize = true,
+                AutoSizeMode = AutoSizeMode.GrowAndShrink,
+                BackColor = CardBg,
+                Padding = new Padding(S(18), S(14), S(16), S(14)),
+            };
+            card.Paint += (_, e) =>
+            {
+                e.Graphics.SmoothingMode = SmoothingMode.AntiAlias;
+                var rect = new Rectangle(0, 0, card.Width - 1, card.Height - 1);
+                using var borderPen = new Pen(CardBorder, 1);
+                e.Graphics.DrawRectangle(borderPen, rect);
+
+                using var accentBrush = new SolidBrush(accentColor);
+                e.Graphics.FillRectangle(accentBrush, 0, 0, Math.Max(3, S(4)), card.Height);
+            };
+
+            var headPanel = new TableLayoutPanel
+            {
+                Dock = DockStyle.Top,
+                AutoSize = true,
+                AutoSizeMode = AutoSizeMode.GrowAndShrink,
+                ColumnCount = string.IsNullOrEmpty(headerBadgeText) ? 1 : 2,
+                RowCount = 1,
+                BackColor = Color.Transparent,
+                Margin = new Padding(0),
+            };
+            if (string.IsNullOrEmpty(headerBadgeText))
+            {
+                headPanel.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 100F));
+            }
+            else
+            {
+                headPanel.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 60F));
+                headPanel.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 40F));
+            }
+
+            var lblTitle = new Label
+            {
+                Text = title,
+                UseMnemonic = false,
+                AutoSize = true,
+                Dock = DockStyle.Fill,
+                Font = new Font("Segoe UI Semibold", 10.5F, FontStyle.Bold),
+                ForeColor = Color.White,
+                Margin = new Padding(0, 0, 0, S(2)),
+            };
+            headPanel.Controls.Add(lblTitle, 0, 0);
+
+            if (!string.IsNullOrEmpty(headerBadgeText))
+            {
+                var lblBadge = new Label
+                {
+                    Text = headerBadgeText,
+                    UseMnemonic = false,
+                    AutoSize = true,
+                    Dock = DockStyle.Fill,
+                    Font = new Font("Segoe UI Semibold", 8.2F),
+                    ForeColor = headerBadgeColor ?? AccentGreen,
+                    TextAlign = ContentAlignment.MiddleRight,
+                    Margin = new Padding(0),
+                };
+                headPanel.Controls.Add(lblBadge, 1, 0);
+            }
+
+            var lblSub = new Label
+            {
+                Text = subtitle,
+                UseMnemonic = false,
+                AutoSize = true,
+                Dock = DockStyle.Top,
+                Font = new Font("Segoe UI", 8.5F),
+                ForeColor = MutedText,
+                Padding = new Padding(0, S(1), 0, S(10)),
+            };
+
+            bodyContainer = new Panel
+            {
+                Dock = DockStyle.Top,
+                AutoSize = true,
+                AutoSizeMode = AutoSizeMode.GrowAndShrink,
+                BackColor = Color.Transparent,
+            };
+
+            // DockStyle.Top order: add bottom-most first, top-most last
+            card.Controls.Add(bodyContainer);
+            card.Controls.Add(lblSub);
+            card.Controls.Add(headPanel);
+
+            outer.Controls.Add(card);
+            return outer;
+        }
+
+        private static void AddDockedTop(Panel container, Control ctrl)
+        {
+            ctrl.Dock = DockStyle.Top;
+            container.Controls.Add(ctrl);
+            // BringToFront puts the newly added DockStyle.Top control BELOW previously added ones!
+            ctrl.BringToFront();
+        }
+
+        private Panel CreateDivider()
+        {
+            var p = new Panel
+            {
+                Height = S(12),
+                BackColor = Color.Transparent,
+            };
+            p.Paint += (_, e) =>
+            {
+                using var pen = new Pen(Color.FromArgb(56, 56, 56), 1);
+                int y = p.Height / 2;
+                e.Graphics.DrawLine(pen, 0, y, p.Width, y);
+            };
+            return p;
+        }
+
+        private TableLayoutPanel CreateToggleRow(string title, string desc, RButton toggleBtn, Color activeColor)
+        {
+            var row = new TableLayoutPanel
+            {
+                AutoSize = true,
+                AutoSizeMode = AutoSizeMode.GrowAndShrink,
+                ColumnCount = 2,
+                RowCount = 1,
+                BackColor = Color.Transparent,
+                Padding = new Padding(0, S(3), 0, S(3)),
+                Margin = new Padding(0),
+            };
+            row.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 74F));
+            row.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 26F));
+
+            var textWrap = new Panel
+            {
+                Dock = DockStyle.Fill,
+                AutoSize = true,
+                AutoSizeMode = AutoSizeMode.GrowAndShrink,
+                BackColor = Color.Transparent,
+                Padding = new Padding(0, 0, S(10), 0),
+            };
+
+            var lblT = new Label
+            {
+                Text = title,
+                UseMnemonic = false,
+                AutoSize = true,
+                Dock = DockStyle.Top,
+                Font = new Font("Segoe UI Semibold", 9.3F),
+                ForeColor = Color.White,
+            };
+            var lblD = new Label
+            {
+                Text = desc,
+                UseMnemonic = false,
+                AutoSize = true,
+                Dock = DockStyle.Top,
+                Font = new Font("Segoe UI", 8.2F),
+                ForeColor = MutedText,
+                Padding = new Padding(0, S(2), 0, 0),
+            };
+            textWrap.Controls.Add(lblD);
+            textWrap.Controls.Add(lblT);
+
+            var btnWrap = new Panel
+            {
+                Dock = DockStyle.Fill,
+                BackColor = Color.Transparent,
+                Padding = new Padding(S(6), S(4), 0, S(4)),
+            };
+            ConfigureButton(toggleBtn, "OFF", activeColor);
+            toggleBtn.Dock = DockStyle.Top;
+            toggleBtn.Height = S(34);
+            toggleBtn.Margin = new Padding(0);
+            btnWrap.Controls.Add(toggleBtn);
+
+            row.Controls.Add(textWrap, 0, 0);
+            row.Controls.Add(btnWrap, 1, 0);
+            return row;
+        }
+
+        private Panel CreateAudioDeviceRow(string labelText, RComboBox combo, RButton muteBtn)
+        {
+            var wrap = new Panel
+            {
+                AutoSize = true,
+                AutoSizeMode = AutoSizeMode.GrowAndShrink,
+                BackColor = Color.Transparent,
+                Padding = new Padding(0, S(3), 0, S(5)),
+            };
+
+            var lbl = new Label
+            {
+                Text = labelText,
+                UseMnemonic = false,
+                AutoSize = true,
+                Dock = DockStyle.Top,
+                Font = new Font("Segoe UI Semibold", 8.8F),
+                ForeColor = Color.FromArgb(220, 220, 220),
+                Padding = new Padding(0, 0, 0, S(4)),
+            };
+
+            var grid = new TableLayoutPanel
+            {
+                Dock = DockStyle.Top,
+                Height = S(38),
+                ColumnCount = 2,
+                RowCount = 1,
+                BackColor = Color.Transparent,
+                Margin = new Padding(0),
+            };
+            grid.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 76F));
+            grid.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 24F));
+
+            combo.DropDownStyle = ComboBoxStyle.DropDownList;
+            combo.Dock = DockStyle.None;
+            combo.Anchor = AnchorStyles.Left | AnchorStyles.Right;
+            combo.Font = new Font("Segoe UI", 9.0F);
+            combo.Margin = new Padding(0, 0, S(8), 0);
+
+            ConfigureButton(muteBtn, "Aktif", colorTurbo);
+            muteBtn.Dock = DockStyle.Fill;
+            muteBtn.Margin = new Padding(0, S(2), 0, S(2));
+
+            grid.Controls.Add(combo, 0, 0);
+            grid.Controls.Add(muteBtn, 1, 0);
+
+            wrap.Controls.Add(grid);
+            wrap.Controls.Add(lbl);
+            return wrap;
+        }
+
+        private TableLayoutPanel MakeEqualGrid(int cols, int rowHeight, int topMargin = 0)
+        {
+            var grid = new TableLayoutPanel
+            {
+                Dock = DockStyle.Top,
+                Height = rowHeight,
+                ColumnCount = cols,
+                RowCount = 1,
+                BackColor = Color.Transparent,
+                Margin = new Padding(0, topMargin, 0, 0),
+            };
+            float pct = 100F / cols;
+            for (int i = 0; i < cols; i++)
+                grid.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, pct));
+            grid.RowStyles.Add(new RowStyle(SizeType.Percent, 100F));
+            return grid;
+        }
+
+        private void ConfigureButton(RButton btn, string text, Color borderColor)
+        {
+            btn.Text = text;
+            btn.UseMnemonic = false;
+            btn.Dock = DockStyle.Fill;
+            btn.BorderColor = borderColor;
+            btn.Font = new Font("Segoe UI Semibold", 8.8F);
+            btn.Margin = new Padding(S(4), S(2), S(4), S(2));
+            btn.Secondary = true;
+            btn.BorderRadius = 5;
+        }
+
+        private void SetRowButtonMargins(params RButton[] buttons)
+        {
+            for (int i = 0; i < buttons.Length; i++)
+            {
+                int left = i == 0 ? 0 : S(4);
+                int right = i == buttons.Length - 1 ? 0 : S(4);
+                buttons[i].Margin = new Padding(left, S(2), right, S(2));
+            }
+        }
+
+        private void ApplyCustomDarkPolish()
+        {
+            BackColor = Color.FromArgb(26, 26, 26);
+            _scrollHost.BackColor = Color.FromArgb(26, 26, 26);
+            _scrollHost.ApplyScrollbarTheme(darkTheme);
+        }
+
+        /* ======================== Events & 2-Way Sync ======================== */
 
         private void WireEvents()
         {
@@ -311,87 +770,90 @@ namespace GHelper.Omni
                 OmniSyncBridge.NotifyLocalFanChanged(AsusACPI.PerformanceTurbo);
             };
 
-            _chkPixelRefresh.CheckedChanged += (_, _) =>
+            _btnPixelRefresh.Click += (_, _) =>
             {
-                if (_updatingUi) return;
-                MyAsusNativeControl.SetOledPixelRefresh(_chkPixelRefresh.Checked);
-                OmniSyncBridge.NotifyLocalMyAsusChanged(new MyAsusPatchDto { OledPixelRefresh = _chkPixelRefresh.Checked });
+                bool next = !MyAsusNativeControl.IsOledPixelRefreshEnabled();
+                MyAsusNativeControl.SetOledPixelRefresh(next);
+                OmniSyncBridge.NotifyLocalMyAsusChanged(new MyAsusPatchDto { OledPixelRefresh = next });
+                RefreshFromCurrentState();
             };
-            _chkTaskbarHide.CheckedChanged += (_, _) =>
+            _btnTaskbarHide.Click += (_, _) =>
             {
-                if (_updatingUi) return;
-                MyAsusNativeControl.SetTaskbarAutohide(_chkTaskbarHide.Checked);
-                OmniSyncBridge.NotifyLocalMyAsusChanged(new MyAsusPatchDto { OledTaskbarAutohide = _chkTaskbarHide.Checked });
+                bool next = !MyAsusNativeControl.IsTaskbarAutohide();
+                MyAsusNativeControl.SetTaskbarAutohide(next);
+                OmniSyncBridge.NotifyLocalMyAsusChanged(new MyAsusPatchDto { OledTaskbarAutohide = next });
+                RefreshFromCurrentState();
             };
-            _chkTaskbarTrans.CheckedChanged += (_, _) =>
+            _btnTaskbarTrans.Click += (_, _) =>
             {
-                if (_updatingUi) return;
-                MyAsusNativeControl.SetTaskbarTransparency(_chkTaskbarTrans.Checked);
-                OmniSyncBridge.NotifyLocalMyAsusChanged(new MyAsusPatchDto { OledTaskbarTransparency = _chkTaskbarTrans.Checked });
-            };
-            _chkTru2Life.CheckedChanged += (_, _) =>
-            {
-                if (_updatingUi) return;
-                MyAsusNativeControl.SetTru2LifeEnabled(_chkTru2Life.Checked);
-                OmniSyncBridge.NotifyLocalMyAsusChanged(new MyAsusPatchDto { Tru2LifeEnabled = _chkTru2Life.Checked });
-            };
-            _chkTargetMode.CheckedChanged += (_, _) =>
-            {
-                if (_updatingUi) return;
-                TargetModeOverlay.SetEnabled(_chkTargetMode.Checked);
-                OmniSyncBridge.NotifyLocalMyAsusChanged(new MyAsusPatchDto { TargetModeEnabled = _chkTargetMode.Checked });
+                bool next = !MyAsusNativeControl.IsTaskbarTransparency();
+                MyAsusNativeControl.SetTaskbarTransparency(next);
+                OmniSyncBridge.NotifyLocalMyAsusChanged(new MyAsusPatchDto { OledTaskbarTransparency = next });
+                RefreshFromCurrentState();
             };
 
-            _chkTouchpad.CheckedChanged += (_, _) =>
+            _btnTru2Life.Click += (_, _) =>
             {
-                if (_updatingUi) return;
-                bool actual = MyAsusNativeControl.SetTouchpadEnabled(_chkTouchpad.Checked);
+                bool next = !MyAsusNativeControl.IsTru2LifeEnabled();
+                MyAsusNativeControl.SetTru2LifeEnabled(next);
+                OmniSyncBridge.NotifyLocalMyAsusChanged(new MyAsusPatchDto { Tru2LifeEnabled = next });
+                RefreshFromCurrentState();
+            };
+            _btnTargetMode.Click += (_, _) =>
+            {
+                bool next = !TargetModeOverlay.IsEnabled;
+                TargetModeOverlay.SetEnabled(next);
+                OmniSyncBridge.NotifyLocalMyAsusChanged(new MyAsusPatchDto { TargetModeEnabled = next });
+                RefreshFromCurrentState();
+            };
+
+            _btnTouchpad.Click += (_, _) =>
+            {
+                bool next = !MyAsusNativeControl.IsTouchpadEnabled();
+                bool actual = MyAsusNativeControl.SetTouchpadEnabled(next);
                 OmniSyncBridge.NotifyLocalMyAsusChanged(new MyAsusPatchDto { TouchpadEnabled = actual });
+                RefreshFromCurrentState();
             };
-            _chkFnLock.CheckedChanged += (_, _) =>
+            _btnFnLock.Click += (_, _) =>
             {
-                if (_updatingUi) return;
-                MyAsusNativeControl.SetFnLock(_chkFnLock.Checked);
-                OmniSyncBridge.NotifyLocalMyAsusChanged(new MyAsusPatchDto { FnLock = _chkFnLock.Checked });
+                bool next = !MyAsusNativeControl.IsFnLocked();
+                MyAsusNativeControl.SetFnLock(next);
+                OmniSyncBridge.NotifyLocalMyAsusChanged(new MyAsusPatchDto { FnLock = next });
+                RefreshFromCurrentState();
             };
 
-            EventHandler kbdChanged = (_, _) =>
+            Action<string> setKbdMode = (mode) =>
             {
-                if (_updatingUi) return;
-                string mode = _comboKbdSleepMode.SelectedIndex switch
-                {
-                    0 => "never",
-                    1 => "ac_and_battery",
-                    _ => "battery_only",
-                };
-                int[] minsMap = { 1, 3, 5, 10, 15, 30 };
-                int mins = _comboKbdTimeout.SelectedIndex >= 0 && _comboKbdTimeout.SelectedIndex < minsMap.Length
-                    ? minsMap[_comboKbdTimeout.SelectedIndex]
-                    : 5;
-                _comboKbdTimeout.Enabled = mode != "never";
+                int mins = SelectedKbdMinutes();
                 MyAsusNativeControl.SetKeyboardBacklightSleep(mode, mins);
                 OmniSyncBridge.NotifyLocalMyAsusChanged(new MyAsusPatchDto
                 {
                     KbdBacklightSleepMode = mode,
                     KbdBacklightTimeoutMinutes = mins,
                 });
+                RefreshFromCurrentState();
             };
-            _comboKbdSleepMode.SelectedIndexChanged += kbdChanged;
-            _comboKbdTimeout.SelectedIndexChanged += kbdChanged;
-
-            _comboCameraMode.SelectedIndexChanged += (_, _) =>
+            _btnKbdNever.Click += (_, _) => setKbdMode("never");
+            _btnKbdAll.Click += (_, _) => setKbdMode("ac_and_battery");
+            _btnKbdBat.Click += (_, _) => setKbdMode("battery_only");
+            _comboKbdTimeout.SelectedIndexChanged += (_, _) =>
             {
                 if (_updatingUi) return;
-                string mode = _comboCameraMode.SelectedIndex switch
-                {
-                    1 => "lighting",
-                    2 => "blur",
-                    3 => "motion_tracking",
-                    _ => "off",
-                };
+                var (curMode, _) = MyAsusNativeControl.GetKeyboardBacklightSleep();
+                if (curMode == "never") curMode = "battery_only";
+                setKbdMode(curMode);
+            };
+
+            Action<string> setCamMode = (mode) =>
+            {
                 MyAsusNativeControl.SetAiCameraMode(mode);
                 OmniSyncBridge.NotifyLocalMyAsusChanged(new MyAsusPatchDto { AiCameraMode = mode });
+                RefreshFromCurrentState();
             };
+            _btnCamOff.Click += (_, _) => setCamMode("off");
+            _btnCamLight.Click += (_, _) => setCamMode("lighting");
+            _btnCamBlur.Click += (_, _) => setCamMode("blur");
+            _btnCamMotion.Click += (_, _) => setCamMode("motion_tracking");
 
             _btnOpenAiCamera.Click += (_, _) =>
             {
@@ -399,23 +861,32 @@ namespace GHelper.Omni
                 {
                     OmniSyncBridge.SendActionToOmni("open_ai_studio_camera");
                 }
-                Task.Delay(600).ContinueWith(_ => OnBridgeUpdated());
+                Task.Delay(700).ContinueWith(_ => OnBridgeUpdated());
             };
 
-            _chkMicMute.CheckedChanged += (_, _) =>
+            _btnMicMute.Click += (_, _) =>
             {
-                if (_updatingUi) return;
-                MyAsusNativeControl.SetMicMuted(_chkMicMute.Checked);
-                OmniSyncBridge.NotifyLocalMyAsusChanged(new MyAsusPatchDto { MicMuted = _chkMicMute.Checked });
+                bool next = !Helpers.Audio.IsMicMuted();
+                MyAsusNativeControl.SetMicMuted(next);
+                OmniSyncBridge.NotifyLocalMyAsusChanged(new MyAsusPatchDto { MicMuted = next });
+                RefreshFromCurrentState();
             };
-            _chkSpkMute.CheckedChanged += (_, _) =>
+            _btnSpkMute.Click += (_, _) =>
             {
-                if (_updatingUi) return;
-                MyAsusNativeControl.SetSpeakerMuted(_chkSpkMute.Checked);
-                OmniSyncBridge.NotifyLocalMyAsusChanged(new MyAsusPatchDto { SpeakerMuted = _chkSpkMute.Checked });
+                bool next = !Helpers.Audio.IsMuted();
+                MyAsusNativeControl.SetSpeakerMuted(next);
+                OmniSyncBridge.NotifyLocalMyAsusChanged(new MyAsusPatchDto { SpeakerMuted = next });
+                RefreshFromCurrentState();
             };
 
             _btnOpenMyAsus.Click += (_, _) => MyAsusNativeControl.OpenMyAsusApp();
+        }
+
+        private int SelectedKbdMinutes()
+        {
+            int[] map = { 1, 3, 5, 10, 15, 30 };
+            int idx = _comboKbdTimeout.SelectedIndex;
+            return idx >= 0 && idx < map.Length ? map[idx] : 5;
         }
 
         public void RefreshFromCurrentState()
@@ -427,10 +898,12 @@ namespace GHelper.Omni
                 _btnModeAuto.Activated = !isManual;
                 _btnModeManual.Activated = isManual;
 
-                _lblSyncStatus.Text = OmniSyncBridge.OmniConnected
-                    ? $"● Tersambung Live 2-Arah ke Omni Assistant · Mode: {(isManual ? "MANUAL" : "OTOMATIS")}"
-                    : $"○ Menunggu Omni Assistant (port 38421) · Mode: {(isManual ? "MANUAL" : "OTOMATIS")}";
-                _lblSyncStatus.ForeColor = OmniSyncBridge.OmniConnected ? colorEco : Color.Gold;
+                _lblSyncBadge.Text = OmniSyncBridge.OmniConnected
+                    ? (isManual ? "● Omni Live · Manual" : "● Omni Live · Auto")
+                    : (isManual ? "○ Standby · Manual" : "○ Standby · Auto");
+                _lblSyncBadge.ForeColor = OmniSyncBridge.OmniConnected
+                    ? (isManual ? AccentAmber : AccentGreen)
+                    : Color.Gray;
 
                 int perf = Modes.GetCurrentBase();
                 _btnFanWhisper.Activated = perf == AsusACPI.PerformanceSilent;
@@ -438,20 +911,19 @@ namespace GHelper.Omni
                 _btnFanPerformance.Activated = perf == AsusACPI.PerformanceTurbo || perf == AsusACPI.PerformanceFullSpeed;
 
                 var snap = MyAsusNativeControl.BuildSnapshot();
-                _chkPixelRefresh.Checked = snap.OledPixelRefresh;
-                _chkTaskbarHide.Checked = snap.OledTaskbarAutohide;
-                _chkTaskbarTrans.Checked = snap.OledTaskbarTransparency;
-                _chkTru2Life.Checked = snap.Tru2LifeEnabled;
-                _chkTargetMode.Checked = snap.TargetModeEnabled;
-                _chkTouchpad.Checked = snap.TouchpadEnabled;
-                _chkFnLock.Checked = snap.FnLock;
 
-                _comboKbdSleepMode.SelectedIndex = snap.KbdBacklightSleepMode switch
-                {
-                    "never" => 0,
-                    "ac_and_battery" => 1,
-                    _ => 2,
-                };
+                SetToggleVisual(_btnPixelRefresh, snap.OledPixelRefresh, "ON", "OFF");
+                SetToggleVisual(_btnTaskbarHide, snap.OledTaskbarAutohide, "ON", "OFF");
+                SetToggleVisual(_btnTaskbarTrans, snap.OledTaskbarTransparency, "ON", "OFF");
+                SetToggleVisual(_btnTru2Life, snap.Tru2LifeEnabled, "ON", "OFF");
+                SetToggleVisual(_btnTargetMode, snap.TargetModeEnabled, "ON", "OFF");
+                SetToggleVisual(_btnTouchpad, snap.TouchpadEnabled, "Unlock", "Locked");
+                SetToggleVisual(_btnFnLock, snap.FnLock, "Locked Fn", "Normal Fn");
+
+                _btnKbdNever.Activated = snap.KbdBacklightSleepMode == "never";
+                _btnKbdAll.Activated = snap.KbdBacklightSleepMode == "ac_and_battery";
+                _btnKbdBat.Activated = snap.KbdBacklightSleepMode != "never" && snap.KbdBacklightSleepMode != "ac_and_battery";
+
                 int[] minsMap = { 1, 3, 5, 10, 15, 30 };
                 int bestIdx = 2;
                 int bestDiff = int.MaxValue;
@@ -463,42 +935,55 @@ namespace GHelper.Omni
                 _comboKbdTimeout.SelectedIndex = bestIdx;
                 _comboKbdTimeout.Enabled = snap.KbdBacklightSleepMode != "never";
 
-                _comboCameraMode.SelectedIndex = snap.AiCameraMode switch
-                {
-                    "lighting" => 1,
-                    "blur" => 2,
-                    "motion_tracking" => 3,
-                    _ => 0,
-                };
+                _btnCamOff.Activated = snap.AiCameraMode == "off";
+                _btnCamLight.Activated = snap.AiCameraMode == "lighting";
+                _btnCamBlur.Activated = snap.AiCameraMode == "blur";
+                _btnCamMotion.Activated = snap.AiCameraMode == "motion_tracking";
+
                 bool camRun = MyAsusNativeControl.IsAiStudioCameraRunning();
-                _btnOpenAiCamera.Text = camRun ? "AI Studio Camera ● Aktif" : "Buka AI Studio Camera";
                 _btnOpenAiCamera.Activated = camRun;
+                _btnOpenAiCamera.Text = camRun ? "AI Studio Camera ● Sedang Aktif" : "Buka AI Studio Camera";
 
-                _comboMicDevice.Items.Clear();
-                foreach (var d in MyAsusNativeControl.ListAudioInputDevices()) _comboMicDevice.Items.Add(d);
-                if (!string.IsNullOrEmpty(snap.AudioInputDevice))
+                PopulateCombo(_comboMicDevice, MyAsusNativeControl.ListAudioInputDevices(), snap.AudioInputDevice);
+                PopulateCombo(_comboSpkDevice, MyAsusNativeControl.ListAudioOutputDevices(), snap.AudioOutputDevice);
+
+                SetToggleVisual(_btnMicMute, snap.MicMuted, "Muted", "Aktif");
+                SetToggleVisual(_btnSpkMute, snap.SpeakerMuted, "Muted", "Aktif");
+
+                string micModeLabel = snap.AiNoiseCancelingMic switch
                 {
-                    int idx = _comboMicDevice.Items.IndexOf(snap.AudioInputDevice);
-                    if (idx >= 0) _comboMicDevice.SelectedIndex = idx;
-                }
-
-                _comboSpkDevice.Items.Clear();
-                foreach (var d in MyAsusNativeControl.ListAudioOutputDevices()) _comboSpkDevice.Items.Add(d);
-                if (!string.IsNullOrEmpty(snap.AudioOutputDevice))
-                {
-                    int idx = _comboSpkDevice.Items.IndexOf(snap.AudioOutputDevice);
-                    if (idx >= 0) _comboSpkDevice.SelectedIndex = idx;
-                }
-
-                _chkMicMute.Checked = snap.MicMuted;
-                _chkSpkMute.Checked = snap.SpeakerMuted;
-
-                _lblMyAsusAudio.Text =
-                    $"AI Noise-Canceling (MyASUS Realtek APO): Mic = {snap.AiNoiseCancelingMic} · Speaker = {(snap.AiNoiseCancelingSpeaker ? "ON" : "OFF")}";
+                    "off" => "Off",
+                    "basic" => "Basic Optimization",
+                    "multi_presenter" => "Multi-Presenter",
+                    _ => "Single Presenter",
+                };
+                _lblMyAsusAudio.Text = $"MyASUS Realtek APO  ·  AI Mic: {micModeLabel}  ·  AI Speaker: {(snap.AiNoiseCancelingSpeaker ? "ON" : "OFF")}";
             }
             finally
             {
                 _updatingUi = false;
+            }
+        }
+
+        private static void SetToggleVisual(RButton btn, bool active, string onText, string offText)
+        {
+            btn.Activated = active;
+            btn.Text = active ? onText : offText;
+        }
+
+        private static void PopulateCombo(RComboBox combo, List<string> items, string selected)
+        {
+            combo.Items.Clear();
+            foreach (var d in items) combo.Items.Add(d);
+            if (!string.IsNullOrEmpty(selected))
+            {
+                int idx = combo.Items.IndexOf(selected);
+                if (idx >= 0) combo.SelectedIndex = idx;
+                else if (combo.Items.Count > 0) combo.SelectedIndex = 0;
+            }
+            else if (combo.Items.Count > 0)
+            {
+                combo.SelectedIndex = 0;
             }
         }
     }

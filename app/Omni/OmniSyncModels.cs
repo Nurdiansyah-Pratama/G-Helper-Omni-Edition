@@ -47,6 +47,21 @@ namespace GHelper.Omni
         [JsonPropertyName("audioOutputDevice")] [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] public string? AudioOutputDevice { get; set; }
     }
 
+    public class PcBoostStateDto
+    {
+        [JsonPropertyName("ramBeforePct")] public int RamBeforePct { get; set; }
+        [JsonPropertyName("ramAfterPct")] public int RamAfterPct { get; set; }
+        [JsonPropertyName("ramFreedMb")] public long RamFreedMb { get; set; }
+        [JsonPropertyName("tempCleanedMb")] public double TempCleanedMb { get; set; }
+        [JsonPropertyName("tempFilesDeleted")] public int TempFilesDeleted { get; set; }
+        [JsonPropertyName("trimmedProcesses")] public int TrimmedProcesses { get; set; }
+        [JsonPropertyName("pcManagerInstalled")] public bool PcManagerInstalled { get; set; }
+        [JsonPropertyName("pcManagerRunning")] public bool PcManagerRunning { get; set; }
+        [JsonPropertyName("triggeredBy")] public string TriggeredBy { get; set; } = "ghelper";
+        [JsonPropertyName("boostedAt")] public string BoostedAt { get; set; } = "";
+        [JsonPropertyName("message")] public string Message { get; set; } = "";
+    }
+
     public class UnifiedSyncStateDto
     {
         [JsonPropertyName("revision")] public long Revision { get; set; }
@@ -60,6 +75,7 @@ namespace GHelper.Omni
         [JsonPropertyName("awakeEnabled")] public bool AwakeEnabled { get; set; }
         [JsonPropertyName("aiCameraRunning")] public bool AiCameraRunning { get; set; }
         [JsonPropertyName("myasus")] public MyAsusStateDto MyAsus { get; set; } = new();
+        [JsonPropertyName("lastBoost")] [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] public PcBoostStateDto? LastBoost { get; set; }
         [JsonPropertyName("updatedAt")] public string UpdatedAt { get; set; } = "";
     }
 
@@ -75,5 +91,6 @@ namespace GHelper.Omni
         [JsonPropertyName("autoRefreshRate")] [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] public bool? AutoRefreshRate { get; set; }
         [JsonPropertyName("awakeEnabled")] [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] public bool? AwakeEnabled { get; set; }
         [JsonPropertyName("myasus")] [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] public MyAsusPatchDto? MyAsus { get; set; }
+        [JsonPropertyName("lastBoost")] [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] public PcBoostStateDto? LastBoost { get; set; }
     }
 }

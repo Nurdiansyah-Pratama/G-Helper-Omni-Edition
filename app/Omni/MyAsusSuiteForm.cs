@@ -29,6 +29,12 @@ namespace GHelper.Omni
         private readonly RButton _btnFanStandard = new();
         private readonly RButton _btnFanPerformance = new();
 
+        // Card 2: PC Boost & Microsoft PC Manager
+        private readonly Label _lblBoostMetrics = new();
+        private readonly RButton _btnPcBoost = new();
+        private readonly RButton _btnOpenPcManager = new();
+        private readonly Label _lblBoostStatus = new();
+
         // Card 2: OLED Care
         private readonly RButton _btnPixelRefresh = new();
         private readonly RButton _btnTaskbarHide = new();
@@ -195,6 +201,7 @@ namespace GHelper.Omni
             var cards = new List<Panel>
             {
                 BuildFanCard(),
+                BuildPcBoostCard(),
                 BuildOledCareCard(),
                 BuildDisplayEnhanceCard(),
                 BuildInputKeyboardCard(),
@@ -233,6 +240,41 @@ namespace GHelper.Omni
             grid.Controls.Add(_btnFanPerformance, 2, 0);
 
             AddDockedTop(body, grid);
+            return card;
+        }
+
+        private Panel BuildPcBoostCard()
+        {
+            var card = CreateAccentCard(
+                "PC Boost & Microsoft PC Manager",
+                "Bersihkan RAM working-set & file %TEMP% aman ala tombol Boost PC Manager (tersinkron live ke Omni).",
+                AccentGreen,
+                out var body);
+
+            _lblBoostMetrics.UseMnemonic = false;
+            _lblBoostMetrics.AutoSize = true;
+            _lblBoostMetrics.Dock = DockStyle.Top;
+            _lblBoostMetrics.Font = new Font("Segoe UI Semibold", 8.8F);
+            _lblBoostMetrics.ForeColor = Color.FromArgb(145, 225, 195);
+            _lblBoostMetrics.Padding = new Padding(0, 0, 0, S(6));
+            AddDockedTop(body, _lblBoostMetrics);
+
+            var grid = MakeEqualGrid(2, S(42), topMargin: S(2));
+            ConfigureButton(_btnPcBoost, "Boost PC Sekarang (RAM + Temp)", AccentGreen);
+            ConfigureButton(_btnOpenPcManager, "Buka Microsoft PC Manager", AccentBlue);
+            SetRowButtonMargins(_btnPcBoost, _btnOpenPcManager);
+            grid.Controls.Add(_btnPcBoost, 0, 0);
+            grid.Controls.Add(_btnOpenPcManager, 1, 0);
+            AddDockedTop(body, grid);
+
+            _lblBoostStatus.UseMnemonic = false;
+            _lblBoostStatus.AutoSize = true;
+            _lblBoostStatus.Dock = DockStyle.Top;
+            _lblBoostStatus.Font = new Font("Segoe UI", 8.3F);
+            _lblBoostStatus.ForeColor = MutedText;
+            _lblBoostStatus.Padding = new Padding(0, S(6), 0, 0);
+            AddDockedTop(body, _lblBoostStatus);
+
             return card;
         }
 
@@ -771,6 +813,19 @@ namespace GHelper.Omni
                 OmniSyncBridge.NotifyLocalFanChanged(AsusACPI.PerformanceTurbo);
             };
 
+            _btnPcBoost.Click += async (_, _) =>
+            {
+                await OmniSyncBridge.RunBoostAndSyncAsync("ghelper");
+            };
+            _btnOpenPcManager.Click += (_, _) =>
+            {
+                if (!MyAsusNativeControl.OpenPcManager())
+                {
+                    OmniSyncBridge.SendActionToOmni("open_pc_manager");
+                }
+                Task.Delay(700).ContinueWith(_ => OnBridgeUpdated());
+            };
+
             _btnPixelRefresh.Click += (_, _) =>
             {
                 bool next = !MyAsusNativeControl.IsOledPixelRefreshEnabled();
@@ -911,6 +966,22 @@ namespace GHelper.Omni
                 _btnFanWhisper.Activated = perf == AsusACPI.PerformanceSilent;
                 _btnFanStandard.Activated = perf == AsusACPI.PerformanceBalanced;
                 _btnFanPerformance.Activated = perf == AsusACPI.PerformanceTurbo || perf == AsusACPI.PerformanceFullSpeed;
+
+                var (ramPct, ramAvailMb) = MyAsusNativeControl.GetMemoryUsage();
+                var (tempMb, tempFiles) = MyAsusNativeControl.GetTempJunkStats();
+                bool pcmInstalled = MyAsusNativeControl.IsPcManagerInstalled();
+                bool pcmRunning = MyAsusNativeControl.IsPcManagerRunning();
+
+                _lblBoostMetrics.Text = $"RAM Terpakai: {ramPct}% ({ramAvailMb} MB bebas)  ·  File Temp: {tempMb:0.0} MB ({tempFiles} item)  ·  PC Manager: {(pcmRunning ? "Aktif" : pcmInstalled ? "Siap" : "Native")}";
+                _btnPcBoost.Enabled = !OmniSyncBridge.BoostInProgress;
+                _btnPcBoost.Activated = OmniSyncBridge.BoostInProgress;
+                _btnPcBoost.Text = OmniSyncBridge.BoostInProgress ? "Sedang Boost RAM & Temp..." : "Boost PC Sekarang (RAM + Temp)";
+                _btnOpenPcManager.Activated = pcmRunning;
+                _btnOpenPcManager.Text = pcmRunning ? "PC Manager ● Aktif (Buka)" : "Buka Microsoft PC Manager";
+
+                _lblBoostStatus.Text = OmniSyncBridge.LastBoost != null && !string.IsNullOrWhiteSpace(OmniSyncBridge.LastBoost.Message)
+                    ? OmniSyncBridge.LastBoost.Message
+                    : "Klik Boost untuk membersihkan RAM & file temp aman; status langsung tersinkron ke Omni & PC Manager.";
 
                 var snap = MyAsusNativeControl.BuildSnapshot();
 

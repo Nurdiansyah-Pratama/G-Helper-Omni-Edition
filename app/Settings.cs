@@ -62,6 +62,9 @@ namespace GHelper
         private RButton buttonMyAsusSuite = default!;
         private RButton buttonAiStudioCam = default!;
         private RButton buttonTargetQuick = default!;
+        private RButton buttonPcBoost = default!;
+        private RButton buttonPcManager = default!;
+        private RButton buttonOpenMyAsusQuick = default!;
 
         private Panel panelMyAsusQuick = default!;
         private RButton buttonQuickTouchpad = default!;
@@ -388,7 +391,7 @@ namespace GHelper
                 AutoSize = true,
                 AutoSizeMode = AutoSizeMode.GrowAndShrink,
                 ColumnCount = 3,
-                RowCount = 2,
+                RowCount = 3,
                 Dock = DockStyle.Top,
                 Margin = new Padding(0),
                 Padding = new Padding(3, 2, 3, 2),
@@ -398,10 +401,12 @@ namespace GHelper
             tableOmni.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 33.34F));
             tableOmni.RowStyles.Add(new RowStyle(SizeType.Absolute, 58F));
             tableOmni.RowStyles.Add(new RowStyle(SizeType.Absolute, 58F));
+            tableOmni.RowStyles.Add(new RowStyle(SizeType.Absolute, 58F));
 
             RButton MakeBtn(string text, Color border) => new RButton
             {
                 Text = text,
+                UseMnemonic = false,
                 Dock = DockStyle.Fill,
                 BorderColor = border,
                 Font = new Font("Segoe UI Semibold", 8.6F),
@@ -416,6 +421,10 @@ namespace GHelper
             buttonMyAsusSuite = MakeBtn("MyASUS Suite", colorStandard);
             buttonAiStudioCam = MakeBtn("AI Studio Cam", Color.MediumPurple);
             buttonTargetQuick = MakeBtn("Target Mode", Color.MediumSlateBlue);
+
+            buttonPcBoost = MakeBtn("Boost PC", Color.FromArgb(16, 185, 129));
+            buttonPcManager = MakeBtn("PC Manager", Color.FromArgb(58, 174, 239));
+            buttonOpenMyAsusQuick = MakeBtn("MyASUS App", colorGray);
 
             buttonOmniAuto.Click += (_, _) => OmniSyncBridge.SetControlMode("auto", true);
             buttonOmniManual.Click += (_, _) => OmniSyncBridge.SetControlMode("manual", true);
@@ -437,6 +446,19 @@ namespace GHelper
                 OmniSyncBridge.NotifyLocalMyAsusChanged(new MyAsusPatchDto { TargetModeEnabled = next });
                 VisualiseOmniBar();
             };
+            buttonPcBoost.Click += async (_, _) =>
+            {
+                await OmniSyncBridge.RunBoostAndSyncAsync("ghelper");
+            };
+            buttonPcManager.Click += (_, _) =>
+            {
+                if (!MyAsusNativeControl.OpenPcManager())
+                {
+                    OmniSyncBridge.SendActionToOmni("open_pc_manager");
+                }
+                Task.Delay(700).ContinueWith(_ => { if (IsHandleCreated) BeginInvoke(VisualiseOmniBar); });
+            };
+            buttonOpenMyAsusQuick.Click += (_, _) => MyAsusNativeControl.OpenMyAsusApp();
 
             tableOmni.Controls.Add(buttonOmniAuto, 0, 0);
             tableOmni.Controls.Add(buttonOmniManual, 1, 0);
@@ -444,6 +466,9 @@ namespace GHelper
             tableOmni.Controls.Add(buttonMyAsusSuite, 0, 1);
             tableOmni.Controls.Add(buttonAiStudioCam, 1, 1);
             tableOmni.Controls.Add(buttonTargetQuick, 2, 1);
+            tableOmni.Controls.Add(buttonPcBoost, 0, 2);
+            tableOmni.Controls.Add(buttonPcManager, 1, 2);
+            tableOmni.Controls.Add(buttonOpenMyAsusQuick, 2, 2);
 
             panelOmni.Controls.Add(tableOmni);
             panelOmni.Controls.Add(titlePanel);
@@ -682,6 +707,30 @@ namespace GHelper
             bool targetOn = TargetModeOverlay.IsEnabled;
             buttonTargetQuick.Activated = targetOn;
             buttonTargetQuick.Text = targetOn ? "Target ● ON" : "Target Mode";
+
+            if (buttonPcBoost != null)
+            {
+                var (ramPct, _) = MyAsusNativeControl.GetMemoryUsage();
+                if (OmniSyncBridge.BoostInProgress)
+                {
+                    buttonPcBoost.Activated = true;
+                    buttonPcBoost.Text = "Boosting...";
+                }
+                else
+                {
+                    bool recentBoost = OmniSyncBridge.LastBoost != null
+                        && DateTime.TryParse(OmniSyncBridge.LastBoost.BoostedAt, out var dt)
+                        && (DateTime.UtcNow - dt.ToUniversalTime()).TotalSeconds <= 15;
+                    buttonPcBoost.Activated = recentBoost;
+                    buttonPcBoost.Text = recentBoost
+                        ? $"Boost ✓ {ramPct}%"
+                        : $"Boost · {ramPct}%";
+                }
+
+                bool pcmRunning = MyAsusNativeControl.IsPcManagerRunning();
+                buttonPcManager.Activated = pcmRunning;
+                buttonPcManager.Text = pcmRunning ? "PC Mgr ● ON" : "PC Manager";
+            }
 
             labelOmniStatus.Text = OmniSyncBridge.OmniConnected
                 ? (isManual ? "● Omni Live · Manual" : "● Omni Live · Auto")
@@ -982,6 +1031,29 @@ namespace GHelper
         {
             if (InvokeRequired) { Invoke(VisualiseGamut); return; }
             if (comboGamut.Items.Count > 0) comboGamut.SelectedIndex = 0;
+        }
+
+        public void SyncVisualAndGamutFromOmni(int visualVal, int gamutVal)
+        {
+            if (InvokeRequired) { BeginInvoke(() => SyncVisualAndGamutFromOmni(visualVal, gamutVal)); return; }
+            try
+            {
+                if (AppConfig.Get("visual", -1) != visualVal && comboVisual.DataSource != null)
+                {
+                    comboVisual.SelectedValueChanged -= ComboVisual_SelectedValueChanged;
+                    AppConfig.Set("visual", visualVal);
+                    comboVisual.SelectedValue = (SplendidCommand)visualVal;
+                    comboVisual.SelectedValueChanged += ComboVisual_SelectedValueChanged;
+                }
+                if (AppConfig.Get("gamut", -1) != gamutVal && comboGamut.DataSource != null)
+                {
+                    comboGamut.SelectedValueChanged -= ComboGamut_SelectedValueChanged;
+                    AppConfig.Set("gamut", gamutVal);
+                    comboGamut.SelectedValue = (SplendidGamut)gamutVal;
+                    comboGamut.SelectedValueChanged += ComboGamut_SelectedValueChanged;
+                }
+            }
+            catch { }
         }
 
         private void SliderGamma_ValueChanged(object? sender, EventArgs e)

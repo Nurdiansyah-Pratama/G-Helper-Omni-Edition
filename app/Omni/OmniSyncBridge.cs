@@ -37,6 +37,8 @@ namespace GHelper.Omni
 
         public static string ControlMode { get; private set; } = AppConfig.GetString("omni_control_mode", "auto") == "manual" ? "manual" : "auto";
         public static bool OmniConnected { get; private set; } = false;
+        public static PcBoostStateDto? LastBoost { get; private set; }
+        public static volatile bool BoostInProgress = false;
         public static event Action? StateUpdated;
 
         public static void Start()
@@ -201,6 +203,14 @@ namespace GHelper.Omni
                         {
                             Program.settingsForm?.BeginInvoke(() => Program.settingsForm.OpenMyAsusSuiteForm());
                         }
+                        else if (body.Contains("open_pc_manager", StringComparison.OrdinalIgnoreCase))
+                        {
+                            MyAsusNativeControl.OpenPcManager();
+                        }
+                        else if (body.Contains("run_pc_boost", StringComparison.OrdinalIgnoreCase))
+                        {
+                            _ = RunBoostAndSyncAsync("omni");
+                        }
                         respJson = "{\"ok\":true}";
                     }
                     else
@@ -253,8 +263,35 @@ namespace GHelper.Omni
                 AwakeEnabled = false,
                 AiCameraRunning = MyAsusNativeControl.IsAiStudioCameraRunning(),
                 MyAsus = MyAsusNativeControl.BuildSnapshot(),
+                LastBoost = LastBoost,
                 UpdatedAt = DateTime.UtcNow.ToString("o"),
             };
+        }
+
+        public static Task<PcBoostStateDto?> RunBoostAndSyncAsync(string triggeredBy = "ghelper")
+        {
+            if (BoostInProgress) return Task.FromResult(LastBoost);
+            BoostInProgress = true;
+            RaiseStateUpdated();
+
+            return Task.Run(() =>
+            {
+                try
+                {
+                    var result = MyAsusNativeControl.RunPcBoost(triggeredBy);
+                    LastBoost = result;
+                    if (!_suppressOutbound)
+                    {
+                        PushPatchAsync(new UnifiedSyncPatchDto { LastBoost = result });
+                    }
+                    return result;
+                }
+                finally
+                {
+                    BoostInProgress = false;
+                    RaiseStateUpdated();
+                }
+            });
         }
 
         public static void SetControlMode(string mode, bool pushToOmni = true)
@@ -458,6 +495,22 @@ namespace GHelper.Omni
                         {
                             AppConfig.Set("brightness", m.OledFlickerFreeDimming);
                             Program.settingsForm.VisualiseBrightness();
+                        }
+
+                        if (!string.IsNullOrWhiteSpace(m.VisualMode) || !string.IsNullOrWhiteSpace(m.ColorGamut))
+                        {
+                            int visEnum = (int)MyAsusNativeControl.StringToVisualEnum(m.VisualMode);
+                            int gamutEnum = MyAsusNativeControl.StringToGamutEnum(m.ColorGamut);
+                            Program.settingsForm.SyncVisualAndGamutFromOmni(visEnum, gamutEnum);
+                        }
+                    }
+
+                    // 6. Live PC Boost State Sync from Omni / Chat
+                    if (state.LastBoost != null && !string.IsNullOrWhiteSpace(state.LastBoost.BoostedAt))
+                    {
+                        if (LastBoost == null || string.CompareOrdinal(state.LastBoost.BoostedAt, LastBoost.BoostedAt) >= 0)
+                        {
+                            LastBoost = state.LastBoost;
                         }
                     }
                 }

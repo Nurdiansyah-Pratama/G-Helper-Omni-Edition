@@ -47,6 +47,35 @@ namespace GHelper.Omni
         [DllImport("user32.dll")]
         private static extern bool SetForegroundWindow(IntPtr hWnd);
 
+        [StructLayout(LayoutKind.Sequential, CharSet = CharSet.Auto)]
+        private struct MEMORYSTATUSEX
+        {
+            public uint dwLength;
+            public uint dwMemoryLoad;
+            public ulong ullTotalPhys;
+            public ulong ullAvailPhys;
+            public ulong ullTotalPageFile;
+            public ulong ullAvailPageFile;
+            public ulong ullTotalVirtual;
+            public ulong ullAvailVirtual;
+            public ulong ullAvailExtendedVirtual;
+        }
+
+        [DllImport("kernel32.dll", SetLastError = true)]
+        private static extern bool GlobalMemoryStatusEx(ref MEMORYSTATUSEX lpBuffer);
+
+        [DllImport("kernel32.dll", SetLastError = true)]
+        private static extern IntPtr OpenProcess(uint dwDesiredAccess, bool bInheritHandle, int dwProcessId);
+
+        [DllImport("kernel32.dll", SetLastError = true)]
+        private static extern bool CloseHandle(IntPtr hObject);
+
+        [DllImport("psapi.dll", SetLastError = true)]
+        private static extern bool EmptyWorkingSet(IntPtr hProcess);
+
+        private const uint PROCESS_QUERY_INFORMATION = 0x0400;
+        private const uint PROCESS_SET_QUOTA = 0x0100;
+
         private const int SW_RESTORE = 9;
 
         private const uint SPI_SETSCREENSAVEACTIVE = 0x0011;
@@ -537,6 +566,238 @@ namespace GHelper.Omni
                 });
             }
             catch (Exception ex) { Logger.WriteLine("OpenMyAsusApp: " + ex.Message); }
+        }
+
+        /* ======================== Microsoft PC Manager & Native PC Boost ======================== */
+
+        public static bool IsPcManagerInstalled()
+        {
+            try
+            {
+                using var key = Registry.CurrentUser.OpenSubKey(@"Software\Classes\ms-pcmanager", false);
+                if (key != null) return true;
+            }
+            catch { }
+            return IsPcManagerRunning();
+        }
+
+        public static bool IsPcManagerRunning()
+        {
+            foreach (var name in new[] { "MSPCManager", "MSPCManagerService", "MSPCManagerCore" })
+            {
+                Process[]? procs = null;
+                try
+                {
+                    procs = Process.GetProcessesByName(name);
+                    if (procs.Length > 0) return true;
+                }
+                catch { }
+                finally
+                {
+                    if (procs != null)
+                        foreach (var p in procs) { try { p.Dispose(); } catch { } }
+                }
+            }
+            return false;
+        }
+
+        public static bool OpenPcManager()
+        {
+            try
+            {
+                Process.Start(new ProcessStartInfo("explorer.exe", @"shell:AppsFolder\Microsoft.MicrosoftPCManager_8wekyb3d8bbwe!App")
+                {
+                    UseShellExecute = true
+                });
+                return true;
+            }
+            catch
+            {
+                try
+                {
+                    Process.Start(new ProcessStartInfo("ms-pcmanager:") { UseShellExecute = true });
+                    return true;
+                }
+                catch (Exception ex)
+                {
+                    Logger.WriteLine("OpenPcManager: " + ex.Message);
+                    return false;
+                }
+            }
+        }
+
+        public static (int UsedPct, long AvailableMb) GetMemoryUsage()
+        {
+            var mem = new MEMORYSTATUSEX { dwLength = (uint)Marshal.SizeOf<MEMORYSTATUSEX>() };
+            if (GlobalMemoryStatusEx(ref mem))
+            {
+                return ((int)Math.Clamp(mem.dwMemoryLoad, 0, 100), (long)(mem.ullAvailPhys / (1024UL * 1024UL)));
+            }
+            return (0, 0);
+        }
+
+        public static (double Mb, int Files) GetTempJunkStats()
+        {
+            long bytes = 0;
+            int files = 0;
+            try
+            {
+                var tempDir = Path.GetTempPath();
+                if (Directory.Exists(tempDir))
+                {
+                    foreach (var f in Directory.EnumerateFiles(tempDir, "*", SearchOption.TopDirectoryOnly))
+                    {
+                        try { bytes += new FileInfo(f).Length; files++; } catch { }
+                    }
+                    foreach (var d in Directory.EnumerateDirectories(tempDir, "*", SearchOption.TopDirectoryOnly))
+                    {
+                        try
+                        {
+                            int count = 0;
+                            foreach (var f in Directory.EnumerateFiles(d, "*", SearchOption.TopDirectoryOnly))
+                            {
+                                try { bytes += new FileInfo(f).Length; files++; } catch { }
+                                if (++count >= 80) break;
+                            }
+                        }
+                        catch { }
+                    }
+                }
+            }
+            catch { }
+            return (Math.Round(bytes / (1024.0 * 1024.0), 1), files);
+        }
+
+        private static readonly HashSet<string> BoostExcluded = new(StringComparer.OrdinalIgnoreCase)
+        {
+            "idle", "system", "registry", "memory compression", "secure system",
+            "csrss", "smss", "wininit", "services", "lsass", "winlogon",
+            "fontdrvhost", "dwm", "explorer", "msmpeng", "securityhealthservice",
+            "vmmem", "vmmemwsl", "com.docker.backend", "ghelper",
+            "omni-assistant-rust", "omni assistant", "ai_studio_camera",
+            "mspcmanager", "mspcmanagercore", "mspcmanagerservice"
+        };
+
+        public static PcBoostStateDto RunPcBoost(string triggeredBy = "ghelper")
+        {
+            var (ramBeforePct, availBeforeMb) = GetMemoryUsage();
+
+            int trimmed = 0;
+            Process[]? allProcs = null;
+            try
+            {
+                allProcs = Process.GetProcesses();
+                var candidates = new List<(int Pid, long Mem)>();
+                foreach (var p in allProcs)
+                {
+                    try
+                    {
+                        if (p.Id <= 4) continue;
+                        if (BoostExcluded.Contains(p.ProcessName)) continue;
+                        long ws = p.WorkingSet64;
+                        if (ws >= 24L * 1024 * 1024)
+                        {
+                            candidates.Add((p.Id, ws));
+                        }
+                    }
+                    catch { }
+                }
+
+                candidates.Sort((a, b) => b.Mem.CompareTo(a.Mem));
+                int maxCount = Math.Min(28, candidates.Count);
+                for (int i = 0; i < maxCount; i++)
+                {
+                    IntPtr h = OpenProcess(PROCESS_QUERY_INFORMATION | PROCESS_SET_QUOTA, false, candidates[i].Pid);
+                    if (h != IntPtr.Zero)
+                    {
+                        try
+                        {
+                            if (EmptyWorkingSet(h)) trimmed++;
+                        }
+                        finally
+                        {
+                            CloseHandle(h);
+                        }
+                    }
+                }
+            }
+            catch (Exception ex)
+            {
+                Logger.WriteLine("RunPcBoost trim error: " + ex.Message);
+            }
+            finally
+            {
+                if (allProcs != null)
+                    foreach (var p in allProcs) { try { p.Dispose(); } catch { } }
+            }
+
+            long tempFreedBytes = 0;
+            int tempDeleted = 0;
+            try
+            {
+                var tempDir = Path.GetTempPath();
+                if (Directory.Exists(tempDir))
+                {
+                    foreach (var f in Directory.EnumerateFiles(tempDir, "*", SearchOption.TopDirectoryOnly))
+                    {
+                        try
+                        {
+                            long sz = new FileInfo(f).Length;
+                            File.Delete(f);
+                            tempFreedBytes += sz;
+                            tempDeleted++;
+                        }
+                        catch { }
+                    }
+                    foreach (var d in Directory.EnumerateDirectories(tempDir, "*", SearchOption.TopDirectoryOnly))
+                    {
+                        try
+                        {
+                            long sz = 0;
+                            try
+                            {
+                                int c = 0;
+                                foreach (var f in Directory.EnumerateFiles(d, "*", SearchOption.TopDirectoryOnly))
+                                {
+                                    try { sz += new FileInfo(f).Length; } catch { }
+                                    if (++c >= 80) break;
+                                }
+                            }
+                            catch { }
+                            Directory.Delete(d, true);
+                            tempFreedBytes += sz;
+                            tempDeleted++;
+                        }
+                        catch { }
+                    }
+                }
+            }
+            catch { }
+
+            Thread.Sleep(250);
+            var (ramAfterPct, availAfterMb) = GetMemoryUsage();
+            long ramFreedMb = Math.Max(0, availAfterMb - availBeforeMb);
+            double tempCleanedMb = Math.Round(tempFreedBytes / (1024.0 * 1024.0), 1);
+
+            bool pcmInstalled = IsPcManagerInstalled();
+            bool pcmRunning = IsPcManagerRunning();
+            string srcLabel = triggeredBy == "omni" ? "Omni" : triggeredBy == "chat" ? "Omni Chat" : "G-Helper";
+            string msg = $"⚡ PC Boost selesai ({srcLabel}): RAM {ramBeforePct}% → {ramAfterPct}% (+{ramFreedMb} MB bebas, {trimmed} proses) · Temp -{tempCleanedMb:0.0} MB ({tempDeleted} item).";
+
+            return new PcBoostStateDto
+            {
+                RamBeforePct = ramBeforePct,
+                RamAfterPct = ramAfterPct,
+                RamFreedMb = ramFreedMb,
+                TempCleanedMb = tempCleanedMb,
+                TempFilesDeleted = tempDeleted,
+                TrimmedProcesses = trimmed,
+                PcManagerInstalled = pcmInstalled,
+                PcManagerRunning = pcmRunning,
+                TriggeredBy = triggeredBy,
+                BoostedAt = DateTime.UtcNow.ToString("o"),
+                Message = msg,
+            };
         }
 
         /* ======================== Visual / Gamut String Mappers ======================== */

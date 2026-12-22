@@ -36,6 +36,8 @@ namespace GHelper.Omni
         private readonly Label _lblBoostStatus = new();
 
         // Card 3: Custom Apps & System Tools
+        private readonly RButton _btnToolConcat = new();
+        private readonly RButton _btnToolFigCraft = new();
         private readonly RButton _btnToolYogurt = new();
         private readonly RButton _btnToolSysInformer = new();
         private readonly RButton _btnToolCrystalDisk = new();
@@ -290,12 +292,20 @@ namespace GHelper.Omni
         private Panel BuildSystemToolsCard()
         {
             var card = CreateAccentCard(
-                "Custom Apps & System Tools",
-                "Akses cepat Yogurt Custom, System Informer, CrystalDiskInfo (SMART SSD 990 EVO Plus), bottom (btm), & rclone.",
+                "Custom Apps & System Tools (AI Operator)",
+                "Concat (Video MCP), FigCraft (UI MCP), Yogurt, SysInformer, CrystalDiskInfo, btm & rclone — bisa dikontrol via Omni Chat.",
                 Color.FromArgb(244, 114, 182),
                 out var body);
 
-            var row1 = MakeEqualGrid(3, S(42), topMargin: S(2));
+            var row0 = MakeEqualGrid(2, S(42), topMargin: S(2));
+            ConfigureButton(_btnToolConcat, "Concat Video Editor (MCP)", Color.FromArgb(244, 63, 94));
+            ConfigureButton(_btnToolFigCraft, "FigCraft UI Design (MCP)", AccentPurple);
+            SetRowButtonMargins(_btnToolConcat, _btnToolFigCraft);
+            row0.Controls.Add(_btnToolConcat, 0, 0);
+            row0.Controls.Add(_btnToolFigCraft, 1, 0);
+            AddDockedTop(body, row0);
+
+            var row1 = MakeEqualGrid(3, S(40), topMargin: S(8));
             ConfigureButton(_btnToolYogurt, "Yogurt Custom", Color.FromArgb(244, 114, 182));
             ConfigureButton(_btnToolSysInformer, "System Informer", AccentBlue);
             ConfigureButton(_btnToolCrystalDisk, "CrystalDiskInfo (SMART)", AccentCyan);
@@ -872,6 +882,16 @@ namespace GHelper.Omni
                 Task.Delay(700).ContinueWith(_ => OnBridgeUpdated());
             };
 
+            _btnToolConcat.Click += (_, _) =>
+            {
+                MyAsusNativeControl.LaunchConcat();
+                Task.Delay(600).ContinueWith(_ => OmniSyncBridge.RefreshLiveAppStatusesNow(forceUi: true));
+            };
+            _btnToolFigCraft.Click += (_, _) =>
+            {
+                MyAsusNativeControl.LaunchFigCraft();
+                Task.Delay(600).ContinueWith(_ => OmniSyncBridge.RefreshLiveAppStatusesNow(forceUi: true));
+            };
             _btnToolYogurt.Click += (_, _) =>
             {
                 MyAsusNativeControl.LaunchYogurt();
@@ -1047,6 +1067,18 @@ namespace GHelper.Omni
                     ? OmniSyncBridge.LastBoost.Message
                     : "Klik Boost untuk membersihkan RAM & file temp aman; status langsung tersinkron ke Omni & PC Manager.";
 
+                bool cctInst = MyAsusNativeControl.FindConcatExe() != null;
+                bool cctRun = MyAsusNativeControl.IsConcatRunning();
+                _btnToolConcat.Enabled = cctInst;
+                _btnToolConcat.Activated = cctRun;
+                _btnToolConcat.Text = cctRun ? "Concat ● Aktif (MCP)" : (cctInst ? "Concat Video Editor (MCP)" : "Concat (N/A)");
+
+                bool fgcInst = MyAsusNativeControl.FindFigCraftExe() != null;
+                bool fgcRun = MyAsusNativeControl.IsFigCraftRunning();
+                _btnToolFigCraft.Enabled = fgcInst;
+                _btnToolFigCraft.Activated = fgcRun;
+                _btnToolFigCraft.Text = fgcRun ? "FigCraft ● Aktif (MCP)" : (fgcInst ? "FigCraft UI Design (MCP)" : "FigCraft (N/A)");
+
                 bool yogInst = MyAsusNativeControl.FindYogurtExe() != null;
                 bool yogRun = MyAsusNativeControl.IsYogurtRunning();
                 _btnToolYogurt.Enabled = yogInst;
@@ -1070,7 +1102,7 @@ namespace GHelper.Omni
                 _btnToolBottom.Enabled = btmInst;
                 _btnToolRclone.Enabled = rcInst;
 
-                _lblToolsInfo.Text = $"Terdeteksi: Yogurt {(yogInst ? "✓" : "✗")} · SysInformer {(sysInst ? "✓" : "✗")} · CrystalDiskInfo {(cdiInst ? "✓" : "✗")} · btm {(btmInst ? "✓" : "✗")} · rclone {(rcInst ? "✓" : "✗")}  (0 MB RAM saat ditutup)";
+                _lblToolsInfo.Text = $"Terdeteksi: Concat {(cctInst ? "✓" : "✗")} · FigCraft {(fgcInst ? "✓" : "✗")} · Yogurt {(yogInst ? "✓" : "✗")} · SysInfo {(sysInst ? "✓" : "✗")} · CrystalDisk {(cdiInst ? "✓" : "✗")} · btm {(btmInst ? "✓" : "✗")} · rclone {(rcInst ? "✓" : "✗")}";
 
                 var snap = MyAsusNativeControl.BuildSnapshot();
 

@@ -37,6 +37,8 @@ namespace GHelper.Omni
         private static volatile bool _lastYogurtRunning = false;
         private static volatile bool _lastSysInformerRunning = false;
         private static volatile bool _lastCrystalDiskRunning = false;
+        private static volatile bool _lastConcatRunning = false;
+        private static volatile bool _lastFigCraftRunning = false;
 
         public static string ControlMode { get; private set; } = AppConfig.GetString("omni_control_mode", "auto") == "manual" ? "manual" : "auto";
         public static bool OmniConnected { get; private set; } = false;
@@ -73,6 +75,8 @@ namespace GHelper.Omni
             _lastYogurtRunning = MyAsusNativeControl.IsYogurtRunning();
             _lastSysInformerRunning = MyAsusNativeControl.IsSystemInformerRunning();
             _lastCrystalDiskRunning = MyAsusNativeControl.IsCrystalDiskInfoRunning();
+            _lastConcatRunning = MyAsusNativeControl.IsConcatRunning();
+            _lastFigCraftRunning = MyAsusNativeControl.IsFigCraftRunning();
             _processWatchTimer = new System.Timers.Timer(1000);
             _processWatchTimer.Elapsed += (_, _) => RefreshLiveAppStatusesNow(forceUi: false);
             _processWatchTimer.Start();
@@ -101,17 +105,23 @@ namespace GHelper.Omni
             bool yog = MyAsusNativeControl.IsYogurtRunning();
             bool sys = MyAsusNativeControl.IsSystemInformerRunning();
             bool cdi = MyAsusNativeControl.IsCrystalDiskInfoRunning();
+            bool cct = MyAsusNativeControl.IsConcatRunning();
+            bool fgc = MyAsusNativeControl.IsFigCraftRunning();
 
             bool camChanged = cam != _lastAiCameraRunning;
             bool anyChanged = camChanged
                 || yog != _lastYogurtRunning
                 || sys != _lastSysInformerRunning
-                || cdi != _lastCrystalDiskRunning;
+                || cdi != _lastCrystalDiskRunning
+                || cct != _lastConcatRunning
+                || fgc != _lastFigCraftRunning;
 
             _lastAiCameraRunning = cam;
             _lastYogurtRunning = yog;
             _lastSysInformerRunning = sys;
             _lastCrystalDiskRunning = cdi;
+            _lastConcatRunning = cct;
+            _lastFigCraftRunning = fgc;
 
             if (anyChanged || forceUi)
             {
@@ -253,6 +263,14 @@ namespace GHelper.Omni
                         else if (body.Contains("open_system_informer", StringComparison.OrdinalIgnoreCase))
                         {
                             MyAsusNativeControl.LaunchSystemInformer();
+                        }
+                        else if (body.Contains("open_concat", StringComparison.OrdinalIgnoreCase))
+                        {
+                            MyAsusNativeControl.LaunchConcat();
+                        }
+                        else if (body.Contains("open_figcraft", StringComparison.OrdinalIgnoreCase))
+                        {
+                            MyAsusNativeControl.LaunchFigCraft();
                         }
                         respJson = "{\"ok\":true}";
                     }

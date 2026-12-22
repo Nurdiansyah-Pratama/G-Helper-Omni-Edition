@@ -1063,6 +1063,109 @@ namespace GHelper.Omni
             catch (Exception ex) { Logger.WriteLine("OpenTaskManager: " + ex.Message); }
         }
 
+        public static string? FindConcatExe()
+        {
+            string local = Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData);
+            string[] candidates =
+            {
+                Path.Combine(local, "Programs", "Concat", "concat.exe"),
+                @"C:\Program Files\Concat\concat.exe",
+                Path.Combine(local, "Concat", "concat.exe"),
+            };
+            return candidates.FirstOrDefault(File.Exists);
+        }
+
+        public static bool IsConcatRunning() => IsProcessRunningAny("concat", "Concat");
+
+        public static bool LaunchConcat()
+        {
+            if (FocusProcessWindowAny("concat", "Concat"))
+            {
+                OmniSyncBridge.RefreshLiveAppStatusesNow(forceUi: true);
+                return true;
+            }
+            var exe = FindConcatExe();
+            if (string.IsNullOrEmpty(exe)) return false;
+            try
+            {
+                var proc = Process.Start(new ProcessStartInfo(exe)
+                {
+                    WorkingDirectory = Path.GetDirectoryName(exe) ?? "",
+                    UseShellExecute = false,
+                });
+                if (proc != null)
+                {
+                    try
+                    {
+                        proc.EnableRaisingEvents = true;
+                        proc.Exited += (_, _) =>
+                        {
+                            try { proc.Dispose(); } catch { }
+                            Task.Delay(150).ContinueWith(_ => OmniSyncBridge.RefreshLiveAppStatusesNow(forceUi: true));
+                        };
+                    }
+                    catch { try { proc.Dispose(); } catch { } }
+                }
+                return true;
+            }
+            catch (Exception ex) { Logger.WriteLine("LaunchConcat: " + ex.Message); return false; }
+        }
+
+        public static string? FindFigCraftExe()
+        {
+            string local = Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData);
+            string baseDir = Path.Combine(local, "Programs", "FigCraft");
+            string direct = Path.Combine(baseDir, "figcraft.exe");
+            if (File.Exists(direct)) return direct;
+            try
+            {
+                if (Directory.Exists(baseDir))
+                {
+                    foreach (var f in Directory.EnumerateFiles(baseDir, "figcraft.exe", SearchOption.AllDirectories))
+                        return f;
+                }
+            }
+            catch { }
+            const string pf = @"C:\Program Files\FigCraft\figcraft.exe";
+            return File.Exists(pf) ? pf : null;
+        }
+
+        public static bool IsFigCraftRunning() => IsProcessRunningAny("figcraft", "FigCraft");
+
+        public static bool LaunchFigCraft()
+        {
+            if (FocusProcessWindowAny("figcraft", "FigCraft"))
+            {
+                OmniSyncBridge.RefreshLiveAppStatusesNow(forceUi: true);
+                return true;
+            }
+            var exe = FindFigCraftExe();
+            if (string.IsNullOrEmpty(exe)) return false;
+            try
+            {
+                var proc = Process.Start(new ProcessStartInfo(exe)
+                {
+                    WorkingDirectory = Path.GetDirectoryName(exe) ?? "",
+                    UseShellExecute = false,
+                });
+                if (proc != null)
+                {
+                    try
+                    {
+                        proc.EnableRaisingEvents = true;
+                        proc.Exited += (_, _) =>
+                        {
+                            try { proc.Dispose(); } catch { }
+                            Task.Delay(150).ContinueWith(_ => OmniSyncBridge.RefreshLiveAppStatusesNow(forceUi: true));
+                        };
+                    }
+                    catch { try { proc.Dispose(); } catch { } }
+                }
+                return true;
+            }
+            catch (Exception ex) { Logger.WriteLine("LaunchFigCraft: " + ex.Message); return false; }
+        }
+
         private static string? FindOnPath(string fileName)
         {
             try

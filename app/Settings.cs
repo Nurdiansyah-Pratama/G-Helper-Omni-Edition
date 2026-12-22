@@ -75,12 +75,15 @@ namespace GHelper
         private RButton buttonQuickKbdSleep = default!;
 
         private Panel panelToolsQuick = default!;
+        private RButton buttonToolConcat = default!;
+        private RButton buttonToolFigCraft = default!;
         private RButton buttonToolYogurt = default!;
         private RButton buttonToolSysInformer = default!;
         private RButton buttonToolCrystalDisk = default!;
         private RButton buttonToolBottom = default!;
         private RButton buttonToolRclone = default!;
         private RButton buttonToolTaskMgr = default!;
+        private RButton buttonToolAiOperator = default!;
         private int _baseFormWidth = 0;
 
         static long lastRefresh;
@@ -629,7 +632,7 @@ namespace GHelper
                 AutoSize = true,
                 AutoSizeMode = AutoSizeMode.GrowAndShrink,
                 ColumnCount = 3,
-                RowCount = 2,
+                RowCount = 3,
                 Dock = DockStyle.Top,
                 Margin = new Padding(0),
                 Padding = new Padding(3, 2, 3, 2),
@@ -639,14 +642,28 @@ namespace GHelper
             tableTools.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 33.34F));
             tableTools.RowStyles.Add(new RowStyle(SizeType.Absolute, 56F));
             tableTools.RowStyles.Add(new RowStyle(SizeType.Absolute, 56F));
+            tableTools.RowStyles.Add(new RowStyle(SizeType.Absolute, 56F));
 
+            buttonToolConcat = MakeBtn("Concat", Color.FromArgb(244, 63, 94));
+            buttonToolFigCraft = MakeBtn("FigCraft", Color.FromArgb(168, 85, 247));
             buttonToolYogurt = MakeBtn("Yogurt", Color.FromArgb(244, 114, 182));
             buttonToolSysInformer = MakeBtn("Sys Informer", Color.FromArgb(58, 174, 239));
             buttonToolCrystalDisk = MakeBtn("CrystalDisk", Color.FromArgb(34, 211, 238));
             buttonToolBottom = MakeBtn("bottom (btm)", Color.FromArgb(16, 185, 129));
             buttonToolRclone = MakeBtn("rclone CLI", Color.FromArgb(245, 158, 11));
             buttonToolTaskMgr = MakeBtn("Task Manager", colorGray);
+            buttonToolAiOperator = MakeBtn("AI Operator", colorEco);
 
+            buttonToolConcat.Click += (_, _) =>
+            {
+                MyAsusNativeControl.LaunchConcat();
+                Task.Delay(600).ContinueWith(_ => OmniSyncBridge.RefreshLiveAppStatusesNow(forceUi: true));
+            };
+            buttonToolFigCraft.Click += (_, _) =>
+            {
+                MyAsusNativeControl.LaunchFigCraft();
+                Task.Delay(600).ContinueWith(_ => OmniSyncBridge.RefreshLiveAppStatusesNow(forceUi: true));
+            };
             buttonToolYogurt.Click += (_, _) =>
             {
                 MyAsusNativeControl.LaunchYogurt();
@@ -665,13 +682,17 @@ namespace GHelper
             buttonToolBottom.Click += (_, _) => MyAsusNativeControl.LaunchBottom();
             buttonToolRclone.Click += (_, _) => MyAsusNativeControl.LaunchRcloneTerminal();
             buttonToolTaskMgr.Click += (_, _) => MyAsusNativeControl.OpenTaskManager();
+            buttonToolAiOperator.Click += (_, _) => OmniSyncBridge.SendActionToOmni("open_omni_chat");
 
-            tableTools.Controls.Add(buttonToolYogurt, 0, 0);
-            tableTools.Controls.Add(buttonToolSysInformer, 1, 0);
-            tableTools.Controls.Add(buttonToolCrystalDisk, 2, 0);
-            tableTools.Controls.Add(buttonToolBottom, 0, 1);
-            tableTools.Controls.Add(buttonToolRclone, 1, 1);
-            tableTools.Controls.Add(buttonToolTaskMgr, 2, 1);
+            tableTools.Controls.Add(buttonToolConcat, 0, 0);
+            tableTools.Controls.Add(buttonToolFigCraft, 1, 0);
+            tableTools.Controls.Add(buttonToolYogurt, 2, 0);
+            tableTools.Controls.Add(buttonToolSysInformer, 0, 1);
+            tableTools.Controls.Add(buttonToolCrystalDisk, 1, 1);
+            tableTools.Controls.Add(buttonToolBottom, 2, 1);
+            tableTools.Controls.Add(buttonToolRclone, 0, 2);
+            tableTools.Controls.Add(buttonToolTaskMgr, 1, 2);
+            tableTools.Controls.Add(buttonToolAiOperator, 2, 2);
 
             panelToolsQuick.Controls.Add(tableTools);
             panelToolsQuick.Controls.Add(toolsTitlePanel);
@@ -861,6 +882,16 @@ namespace GHelper
 
             if (buttonToolYogurt != null)
             {
+                bool cctOn = MyAsusNativeControl.IsConcatRunning();
+                bool cctInst = MyAsusNativeControl.FindConcatExe() != null;
+                buttonToolConcat.Activated = cctOn;
+                buttonToolConcat.Text = cctOn ? "Concat ● ON" : (cctInst ? "Concat" : "Concat (N/A)");
+
+                bool fgcOn = MyAsusNativeControl.IsFigCraftRunning();
+                bool fgcInst = MyAsusNativeControl.FindFigCraftExe() != null;
+                buttonToolFigCraft.Activated = fgcOn;
+                buttonToolFigCraft.Text = fgcOn ? "FigCraft ● ON" : (fgcInst ? "FigCraft" : "FigCraft (N/A)");
+
                 bool yogOn = MyAsusNativeControl.IsYogurtRunning();
                 buttonToolYogurt.Activated = yogOn;
                 buttonToolYogurt.Text = yogOn ? "Yogurt ● ON" : "Yogurt";

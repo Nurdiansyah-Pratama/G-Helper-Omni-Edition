@@ -41,6 +41,14 @@ namespace GHelper.Omni
         [DllImport("user32.dll", CharSet = CharSet.Unicode)]
         private static extern IntPtr SendMessageTimeout(IntPtr hWnd, uint Msg, UIntPtr wParam, string lParam, uint fuFlags, uint uTimeout, out UIntPtr lpdwResult);
 
+        [DllImport("user32.dll")]
+        private static extern bool ShowWindow(IntPtr hWnd, int nCmdShow);
+
+        [DllImport("user32.dll")]
+        private static extern bool SetForegroundWindow(IntPtr hWnd);
+
+        private const int SW_RESTORE = 9;
+
         private const uint SPI_SETSCREENSAVEACTIVE = 0x0011;
         private const uint SPI_SETSCREENSAVETIMEOUT = 0x000F;
         private const uint SPIF_UPDATEINIFILE = 0x01;
@@ -289,21 +297,111 @@ namespace GHelper.Omni
 
         public static bool IsAiStudioCameraRunning()
         {
-            try { return Process.GetProcessesByName("AI_Studio_Camera").Length > 0; }
-            catch { return false; }
+            Process[]? procs = null;
+            try
+            {
+                procs = Process.GetProcessesByName("AI_Studio_Camera");
+                foreach (var p in procs)
+                {
+                    try
+                    {
+                        if (!p.HasExited) return true;
+                    }
+                    catch
+                    {
+                        return true;
+                    }
+                }
+                return false;
+            }
+            catch
+            {
+                return false;
+            }
+            finally
+            {
+                if (procs != null)
+                {
+                    foreach (var p in procs)
+                    {
+                        try { p.Dispose(); } catch { }
+                    }
+                }
+            }
+        }
+
+        private static bool FocusExistingAiStudioCamera()
+        {
+            Process[]? procs = null;
+            try
+            {
+                procs = Process.GetProcessesByName("AI_Studio_Camera");
+                foreach (var p in procs)
+                {
+                    try
+                    {
+                        if (p.HasExited) continue;
+                        if (p.MainWindowHandle != IntPtr.Zero)
+                        {
+                            ShowWindow(p.MainWindowHandle, SW_RESTORE);
+                            SetForegroundWindow(p.MainWindowHandle);
+                        }
+                        return true;
+                    }
+                    catch { }
+                }
+                return false;
+            }
+            catch
+            {
+                return false;
+            }
+            finally
+            {
+                if (procs != null)
+                {
+                    foreach (var p in procs)
+                    {
+                        try { p.Dispose(); } catch { }
+                    }
+                }
+            }
         }
 
         public static bool LaunchAiStudioCamera()
         {
+            if (FocusExistingAiStudioCamera())
+            {
+                OmniSyncBridge.RefreshAiCameraStatusNow(forcePushToOmni: true);
+                return true;
+            }
+
             var exe = FindAiStudioCameraExe();
             if (string.IsNullOrEmpty(exe)) return false;
             try
             {
-                Process.Start(new ProcessStartInfo(exe)
+                var proc = Process.Start(new ProcessStartInfo(exe)
                 {
                     WorkingDirectory = Path.GetDirectoryName(exe) ?? "",
-                    UseShellExecute = true,
+                    UseShellExecute = false,
                 });
+                if (proc != null)
+                {
+                    try
+                    {
+                        proc.EnableRaisingEvents = true;
+                        proc.Exited += (_, _) =>
+                        {
+                            try { proc.Dispose(); } catch { }
+                            Task.Delay(150).ContinueWith(_ =>
+                                OmniSyncBridge.RefreshAiCameraStatusNow(forcePushToOmni: true));
+                        };
+                    }
+                    catch
+                    {
+                        try { proc.Dispose(); } catch { }
+                    }
+                }
                 return true;
             }
             catch (Exception ex)

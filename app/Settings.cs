@@ -427,10 +427,8 @@ namespace GHelper
                 {
                     OmniSyncBridge.SendActionToOmni("open_ai_studio_camera");
                 }
-                Task.Delay(600).ContinueWith(_ =>
-                {
-                    if (IsHandleCreated) BeginInvoke(VisualiseOmniBar);
-                });
+                Task.Delay(500).ContinueWith(_ => OmniSyncBridge.RefreshAiCameraStatusNow(forcePushToOmni: true));
+                Task.Delay(1300).ContinueWith(_ => OmniSyncBridge.RefreshAiCameraStatusNow(forcePushToOmni: false));
             };
             buttonTargetQuick.Click += (_, _) =>
             {

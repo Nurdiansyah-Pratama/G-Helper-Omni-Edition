@@ -30,8 +30,10 @@ namespace GHelper.Omni
         private static TcpListener? _listener;
         private static CancellationTokenSource? _cts;
         private static System.Timers.Timer? _heartbeatTimer;
+        private static System.Timers.Timer? _processWatchTimer;
         private static long _revision = 1;
         private static volatile bool _suppressOutbound = false;
+        private static volatile bool _lastAiCameraRunning = false;
 
         public static string ControlMode { get; private set; } = AppConfig.GetString("omni_control_mode", "auto") == "manual" ? "manual" : "auto";
         public static bool OmniConnected { get; private set; } = false;
@@ -61,16 +63,39 @@ namespace GHelper.Omni
             _heartbeatTimer = new System.Timers.Timer(12000);
             _heartbeatTimer.Elapsed += async (_, _) => await PingOmniAsync();
             _heartbeatTimer.Start();
+
+            _lastAiCameraRunning = MyAsusNativeControl.IsAiStudioCameraRunning();
+            _processWatchTimer = new System.Timers.Timer(1000);
+            _processWatchTimer.Elapsed += (_, _) => RefreshAiCameraStatusNow(forcePushToOmni: false);
+            _processWatchTimer.Start();
         }
 
         public static void Stop()
         {
+            try { _processWatchTimer?.Stop(); _processWatchTimer?.Dispose(); } catch { }
+            _processWatchTimer = null;
             try { _heartbeatTimer?.Stop(); _heartbeatTimer?.Dispose(); } catch { }
             _heartbeatTimer = null;
             try { _cts?.Cancel(); } catch { }
             try { _listener?.Stop(); } catch { }
             _listener = null;
             TargetModeOverlay.DisposeAll();
+        }
+
+        public static void RefreshAiCameraStatusNow(bool forcePushToOmni = false)
+        {
+            bool running = MyAsusNativeControl.IsAiStudioCameraRunning();
+            bool changed = running != _lastAiCameraRunning;
+            _lastAiCameraRunning = running;
+
+            if (changed || forcePushToOmni)
+            {
+                RaiseStateUpdated();
+                if (!_suppressOutbound)
+                {
+                    PushPatchAsync(new UnifiedSyncPatchDto());
+                }
+            }
         }
 
         private static async Task RunServerLoop(CancellationToken ct)

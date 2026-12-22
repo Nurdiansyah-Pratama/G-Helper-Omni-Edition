@@ -98,6 +98,7 @@ namespace GHelper.Omni
             RefreshFromCurrentState();
 
             OmniSyncBridge.StateUpdated += OnBridgeUpdated;
+            Activated += (_, _) => OmniSyncBridge.RefreshAiCameraStatusNow();
             FormClosed += (_, _) => OmniSyncBridge.StateUpdated -= OnBridgeUpdated;
         }
 
@@ -861,7 +862,8 @@ namespace GHelper.Omni
                 {
                     OmniSyncBridge.SendActionToOmni("open_ai_studio_camera");
                 }
-                Task.Delay(700).ContinueWith(_ => OnBridgeUpdated());
+                Task.Delay(500).ContinueWith(_ => OmniSyncBridge.RefreshAiCameraStatusNow(forcePushToOmni: true));
+                Task.Delay(1300).ContinueWith(_ => OmniSyncBridge.RefreshAiCameraStatusNow(forcePushToOmni: false));
             };
 
             _btnMicMute.Click += (_, _) =>
@@ -973,17 +975,39 @@ namespace GHelper.Omni
 
         private static void PopulateCombo(RComboBox combo, List<string> items, string selected)
         {
-            combo.Items.Clear();
-            foreach (var d in items) combo.Items.Add(d);
+            bool sameItems = combo.Items.Count == items.Count;
+            if (sameItems)
+            {
+                for (int i = 0; i < items.Count; i++)
+                {
+                    if (!string.Equals(combo.Items[i]?.ToString(), items[i], StringComparison.Ordinal))
+                    {
+                        sameItems = false;
+                        break;
+                    }
+                }
+            }
+
+            if (!sameItems)
+            {
+                combo.Items.Clear();
+                foreach (var d in items) combo.Items.Add(d);
+            }
+
+            int targetIdx = -1;
             if (!string.IsNullOrEmpty(selected))
             {
-                int idx = combo.Items.IndexOf(selected);
-                if (idx >= 0) combo.SelectedIndex = idx;
-                else if (combo.Items.Count > 0) combo.SelectedIndex = 0;
+                targetIdx = combo.Items.IndexOf(selected);
+                if (targetIdx < 0 && combo.Items.Count > 0) targetIdx = 0;
             }
             else if (combo.Items.Count > 0)
             {
-                combo.SelectedIndex = 0;
+                targetIdx = 0;
+            }
+
+            if (targetIdx >= 0 && combo.SelectedIndex != targetIdx)
+            {
+                combo.SelectedIndex = targetIdx;
             }
         }
     }

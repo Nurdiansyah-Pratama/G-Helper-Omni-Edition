@@ -5,6 +5,7 @@ using GHelper.Mode;
 using System.Net;
 using System.Net.Http;
 using System.Net.Sockets;
+using System.Security.Cryptography;
 using System.Text;
 using System.Text.Json;
 
@@ -19,6 +20,53 @@ namespace GHelper.Omni
     {
         public const int GHelperPort = 38422;
         public const string OmniBaseUrl = "http://127.0.0.1:38421";
+        public const string PhoneBoxBaseUrl = "http://127.0.0.1:8765";
+        private const string TokenHeaderName = "X-Omni-Token";
+        private static readonly object TokenLock = new();
+        private static string? _cachedToken;
+
+        private static string GetOrCreateSharedToken()
+        {
+            lock (TokenLock)
+            {
+                try
+                {
+                    string dir = Path.Combine(
+                        Environment.GetFolderPath(Environment.SpecialFolder.ApplicationData),
+                        "omni-assistant");
+                    string tokenFile = Path.Combine(dir, "ipc-bridge.token");
+                    if (File.Exists(tokenFile))
+                    {
+                        string existing = File.ReadAllText(tokenFile, Encoding.UTF8).Trim();
+                        if (existing.Length >= 32)
+                        {
+                            _cachedToken = existing;
+                            return existing;
+                        }
+                    }
+                    if (!string.IsNullOrEmpty(_cachedToken)) return _cachedToken;
+                    Directory.CreateDirectory(dir);
+                    string fresh = Convert.ToHexString(RandomNumberGenerator.GetBytes(32)).ToLowerInvariant();
+                    File.WriteAllText(tokenFile, fresh, Encoding.UTF8);
+                    _cachedToken = fresh;
+                    return fresh;
+                }
+                catch
+                {
+                    _cachedToken ??= Convert.ToHexString(RandomNumberGenerator.GetBytes(32)).ToLowerInvariant();
+                    return _cachedToken;
+                }
+            }
+        }
+
+        private static bool VerifyToken(string? provided)
+        {
+            if (string.IsNullOrWhiteSpace(provided)) return false;
+            string expected = GetOrCreateSharedToken();
+            byte[] a = Encoding.UTF8.GetBytes(provided.Trim());
+            byte[] b = Encoding.UTF8.GetBytes(expected);
+            return a.Length == b.Length && CryptographicOperations.FixedTimeEquals(a, b);
+        }
 
         private static readonly HttpClient Http = new() { Timeout = TimeSpan.FromMilliseconds(500) };
         private static readonly JsonSerializerOptions JsonOpts = new()
@@ -181,13 +229,28 @@ namespace GHelper.Omni
                     string path = parts[1];
 
                     int contentLength = 0;
+                    string? hostHeader = null;
+                    string? originHeader = null;
+                    string? secFetchSite = null;
+                    string? tokenHeader = null;
                     string? line;
                     while (!string.IsNullOrEmpty(line = await reader.ReadLineAsync()))
                     {
                         int colon = line.IndexOf(':');
-                        if (colon > 0 && line[..colon].Trim().Equals("Content-Length", StringComparison.OrdinalIgnoreCase))
+                        if (colon > 0)
                         {
-                            int.TryParse(line[(colon + 1)..].Trim(), out contentLength);
+                            string key = line[..colon].Trim();
+                            string val = line[(colon + 1)..].Trim();
+                            if (key.Equals("Content-Length", StringComparison.OrdinalIgnoreCase))
+                                int.TryParse(val, out contentLength);
+                            else if (key.Equals("Host", StringComparison.OrdinalIgnoreCase))
+                                hostHeader = val;
+                            else if (key.Equals("Origin", StringComparison.OrdinalIgnoreCase))
+                                originHeader = val;
+                            else if (key.Equals("Sec-Fetch-Site", StringComparison.OrdinalIgnoreCase))
+                                secFetchSite = val;
+                            else if (key.Equals(TokenHeaderName, StringComparison.OrdinalIgnoreCase))
+                                tokenHeader = val;
                         }
                     }
 
@@ -208,10 +271,34 @@ namespace GHelper.Omni
                     string status = "200 OK";
                     string respJson;
 
-                    if (method == "GET" && path == "/health")
+                    bool badHost = !string.IsNullOrEmpty(hostHeader)
+                        && !hostHeader.Equals($"127.0.0.1:{GHelperPort}", StringComparison.OrdinalIgnoreCase)
+                        && !hostHeader.Equals($"localhost:{GHelperPort}", StringComparison.OrdinalIgnoreCase)
+                        && !hostHeader.Equals("127.0.0.1", StringComparison.OrdinalIgnoreCase)
+                        && !hostHeader.Equals("localhost", StringComparison.OrdinalIgnoreCase);
+                    bool badOrigin = !string.IsNullOrEmpty(originHeader)
+                        && !originHeader.Equals($"http://127.0.0.1:{GHelperPort}", StringComparison.OrdinalIgnoreCase)
+                        && !originHeader.Equals($"http://localhost:{GHelperPort}", StringComparison.OrdinalIgnoreCase)
+                        && !originHeader.Equals("http://127.0.0.1:38421", StringComparison.OrdinalIgnoreCase)
+                        && !originHeader.Equals("http://localhost:38421", StringComparison.OrdinalIgnoreCase)
+                        && !originHeader.Equals("http://tauri.localhost", StringComparison.OrdinalIgnoreCase)
+                        && !originHeader.Equals("https://tauri.localhost", StringComparison.OrdinalIgnoreCase);
+                    bool crossSite = string.Equals(secFetchSite, "cross-site", StringComparison.OrdinalIgnoreCase);
+
+                    if (badHost || badOrigin || crossSite)
+                    {
+                        status = "403 Forbidden";
+                        respJson = "{\"ok\":false,\"error\":\"forbidden_origin_or_host\"}";
+                    }
+                    else if (method == "POST" && !VerifyToken(tokenHeader))
+                    {
+                        status = "401 Unauthorized";
+                        respJson = "{\"ok\":false,\"error\":\"missing_or_invalid_token\"}";
+                    }
+                    else if (method == "GET" && path == "/health")
                     {
                         OmniConnected = true;
-                        respJson = "{\"ok\":true,\"app\":\"g-helper-omni\"}";
+                        respJson = "{\"ok\":true,\"app\":\"g-helper-omni\",\"authRequired\":true}";
                     }
                     else if (method == "GET" && path == "/state")
                     {
@@ -422,8 +509,12 @@ namespace GHelper.Omni
                 try
                 {
                     var json = JsonSerializer.Serialize(new { action });
-                    using var content = new StringContent(json, Encoding.UTF8, "application/json");
-                    var res = await Http.PostAsync($"{OmniBaseUrl}/action", content);
+                    using var req = new HttpRequestMessage(HttpMethod.Post, $"{OmniBaseUrl}/action")
+                    {
+                        Content = new StringContent(json, Encoding.UTF8, "application/json")
+                    };
+                    req.Headers.TryAddWithoutValidation(TokenHeaderName, GetOrCreateSharedToken());
+                    var res = await Http.SendAsync(req);
                     OmniConnected = res.IsSuccessStatusCode;
                 }
                 catch
@@ -440,17 +531,33 @@ namespace GHelper.Omni
             patch.Revision = Interlocked.Increment(ref _revision);
             Task.Run(async () =>
             {
+                string tok = GetOrCreateSharedToken();
                 try
                 {
                     var json = JsonSerializer.Serialize(patch, JsonOpts);
-                    using var content = new StringContent(json, Encoding.UTF8, "application/json");
-                    var res = await Http.PostAsync($"{OmniBaseUrl}/sync", content);
+                    using var req = new HttpRequestMessage(HttpMethod.Post, $"{OmniBaseUrl}/sync")
+                    {
+                        Content = new StringContent(json, Encoding.UTF8, "application/json")
+                    };
+                    req.Headers.TryAddWithoutValidation(TokenHeaderName, tok);
+                    var res = await Http.SendAsync(req);
                     OmniConnected = res.IsSuccessStatusCode;
                 }
                 catch
                 {
                     OmniConnected = false;
                 }
+                try
+                {
+                    var fullJson = JsonSerializer.Serialize(BuildCurrentState(), JsonOpts);
+                    using var pbReq = new HttpRequestMessage(HttpMethod.Post, $"{PhoneBoxBaseUrl}/api/ghelper/inbound")
+                    {
+                        Content = new StringContent(fullJson, Encoding.UTF8, "application/json")
+                    };
+                    pbReq.Headers.TryAddWithoutValidation(TokenHeaderName, tok);
+                    await Http.SendAsync(pbReq);
+                }
+                catch { }
                 RaiseStateUpdated();
             });
         }

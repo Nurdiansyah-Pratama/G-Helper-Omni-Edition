@@ -77,6 +77,7 @@ namespace GHelper
         private Panel panelToolsQuick = default!;
         private RButton buttonToolConcat = default!;
         private RButton buttonToolFigCraft = default!;
+        private RButton buttonToolLiveWallpaper = default!;
         private RButton buttonToolYogurt = default!;
         private RButton buttonToolSysInformer = default!;
         private RButton buttonToolCrystalDisk = default!;
@@ -632,7 +633,7 @@ namespace GHelper
                 AutoSize = true,
                 AutoSizeMode = AutoSizeMode.GrowAndShrink,
                 ColumnCount = 3,
-                RowCount = 3,
+                RowCount = 4,
                 Dock = DockStyle.Top,
                 Margin = new Padding(0),
                 Padding = new Padding(3, 2, 3, 2),
@@ -640,12 +641,14 @@ namespace GHelper
             tableTools.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 33.33F));
             tableTools.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 33.33F));
             tableTools.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 33.34F));
-            tableTools.RowStyles.Add(new RowStyle(SizeType.Absolute, 56F));
-            tableTools.RowStyles.Add(new RowStyle(SizeType.Absolute, 56F));
-            tableTools.RowStyles.Add(new RowStyle(SizeType.Absolute, 56F));
+            tableTools.RowStyles.Add(new RowStyle(SizeType.Absolute, 54F));
+            tableTools.RowStyles.Add(new RowStyle(SizeType.Absolute, 54F));
+            tableTools.RowStyles.Add(new RowStyle(SizeType.Absolute, 54F));
+            tableTools.RowStyles.Add(new RowStyle(SizeType.Absolute, 42F));
 
             buttonToolConcat = MakeBtn("Concat", Color.FromArgb(244, 63, 94));
             buttonToolFigCraft = MakeBtn("FigCraft", Color.FromArgb(168, 85, 247));
+            buttonToolLiveWallpaper = MakeBtn("Wallpaper", Color.FromArgb(99, 102, 241));
             buttonToolYogurt = MakeBtn("Yogurt", Color.FromArgb(244, 114, 182));
             buttonToolSysInformer = MakeBtn("Sys Informer", Color.FromArgb(58, 174, 239));
             buttonToolCrystalDisk = MakeBtn("CrystalDisk", Color.FromArgb(34, 211, 238));
@@ -662,6 +665,11 @@ namespace GHelper
             buttonToolFigCraft.Click += (_, _) =>
             {
                 MyAsusNativeControl.LaunchFigCraft();
+                Task.Delay(600).ContinueWith(_ => OmniSyncBridge.RefreshLiveAppStatusesNow(forceUi: true));
+            };
+            buttonToolLiveWallpaper.Click += (_, _) =>
+            {
+                MyAsusNativeControl.LaunchLiveWallpaper();
                 Task.Delay(600).ContinueWith(_ => OmniSyncBridge.RefreshLiveAppStatusesNow(forceUi: true));
             };
             buttonToolYogurt.Click += (_, _) =>
@@ -686,13 +694,15 @@ namespace GHelper
 
             tableTools.Controls.Add(buttonToolConcat, 0, 0);
             tableTools.Controls.Add(buttonToolFigCraft, 1, 0);
-            tableTools.Controls.Add(buttonToolYogurt, 2, 0);
-            tableTools.Controls.Add(buttonToolSysInformer, 0, 1);
-            tableTools.Controls.Add(buttonToolCrystalDisk, 1, 1);
-            tableTools.Controls.Add(buttonToolBottom, 2, 1);
+            tableTools.Controls.Add(buttonToolLiveWallpaper, 2, 0);
+            tableTools.Controls.Add(buttonToolYogurt, 0, 1);
+            tableTools.Controls.Add(buttonToolSysInformer, 1, 1);
+            tableTools.Controls.Add(buttonToolCrystalDisk, 2, 1);
             tableTools.Controls.Add(buttonToolYazi, 0, 2);
-            tableTools.Controls.Add(buttonToolRclone, 1, 2);
-            tableTools.Controls.Add(buttonToolTaskMgr, 2, 2);
+            tableTools.Controls.Add(buttonToolBottom, 1, 2);
+            tableTools.Controls.Add(buttonToolRclone, 2, 2);
+            tableTools.Controls.Add(buttonToolTaskMgr, 0, 3);
+            tableTools.SetColumnSpan(buttonToolTaskMgr, 3);
 
             panelToolsQuick.Controls.Add(tableTools);
             panelToolsQuick.Controls.Add(toolsTitlePanel);
@@ -893,6 +903,11 @@ namespace GHelper
                 bool fgcInst = MyAsusNativeControl.FindFigCraftExe() != null;
                 buttonToolFigCraft.Activated = fgcOn;
                 buttonToolFigCraft.Text = fgcOn ? "FigCraft ● ON" : (fgcInst ? "FigCraft" : "FigCraft (N/A)");
+
+                bool lwOn = (mask & NativeRustCore.FlagLiveWallpaper) != 0;
+                bool lwInst = MyAsusNativeControl.FindLiveWallpaperUiExe() != null || MyAsusNativeControl.FindLiveWallpaperDaemonExe() != null;
+                buttonToolLiveWallpaper.Activated = lwOn;
+                buttonToolLiveWallpaper.Text = lwOn ? "Wallpaper ● ON" : (lwInst ? "Wallpaper" : "Wallpaper (N/A)");
 
                 bool yogOn = (mask & NativeRustCore.FlagYogurt) != 0;
                 buttonToolYogurt.Activated = yogOn;

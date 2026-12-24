@@ -17,6 +17,7 @@ namespace GHelper.Omni
         public const uint FlagConcat = 1u << 4;
         public const uint FlagFigCraft = 1u << 5;
         public const uint FlagPcManager = 1u << 6;
+        public const uint FlagLiveWallpaper = 1u << 7;
 
         [StructLayout(LayoutKind.Sequential)]
         public struct GhMemoryInfo

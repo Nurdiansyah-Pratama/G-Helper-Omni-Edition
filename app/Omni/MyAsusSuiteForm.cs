@@ -38,6 +38,7 @@ namespace GHelper.Omni
         // Card 3: Custom Apps & System Tools
         private readonly RButton _btnToolConcat = new();
         private readonly RButton _btnToolFigCraft = new();
+        private readonly RButton _btnToolLiveWallpaper = new();
         private readonly RButton _btnToolYogurt = new();
         private readonly RButton _btnToolSysInformer = new();
         private readonly RButton _btnToolCrystalDisk = new();
@@ -302,16 +303,18 @@ namespace GHelper.Omni
         {
             var card = CreateAccentCard(
                 "Custom Apps & System Tools (AI Operator)",
-                "Concat (Video MCP), FigCraft (UI MCP), Yogurt, SysInformer, CrystalDisk, Yazi, btm & rclone — kontrol via Omni Chat.",
+                "Concat (Video MCP), FigCraft (UI MCP), Live Wallpaper, Yogurt, SysInformer, CrystalDisk, Yazi, btm & rclone — kontrol via Omni Chat.",
                 Color.FromArgb(244, 114, 182),
                 out var body);
 
-            var row0 = MakeEqualGrid(2, S(42), topMargin: S(2));
-            ConfigureButton(_btnToolConcat, "Concat Video Editor (MCP)", Color.FromArgb(244, 63, 94));
-            ConfigureButton(_btnToolFigCraft, "FigCraft UI Design (MCP)", AccentPurple);
-            SetRowButtonMargins(_btnToolConcat, _btnToolFigCraft);
+            var row0 = MakeEqualGrid(3, S(42), topMargin: S(2));
+            ConfigureButton(_btnToolConcat, "Concat Video (MCP)", Color.FromArgb(244, 63, 94));
+            ConfigureButton(_btnToolFigCraft, "FigCraft UI (MCP)", AccentPurple);
+            ConfigureButton(_btnToolLiveWallpaper, "Live Wallpaper", Color.FromArgb(99, 102, 241));
+            SetRowButtonMargins(_btnToolConcat, _btnToolFigCraft, _btnToolLiveWallpaper);
             row0.Controls.Add(_btnToolConcat, 0, 0);
             row0.Controls.Add(_btnToolFigCraft, 1, 0);
+            row0.Controls.Add(_btnToolLiveWallpaper, 2, 0);
             AddDockedTop(body, row0);
 
             var row1 = MakeEqualGrid(3, S(40), topMargin: S(8));
@@ -903,6 +906,11 @@ namespace GHelper.Omni
                 MyAsusNativeControl.LaunchFigCraft();
                 Task.Delay(600).ContinueWith(_ => OmniSyncBridge.RefreshLiveAppStatusesNow(forceUi: true));
             };
+            _btnToolLiveWallpaper.Click += (_, _) =>
+            {
+                MyAsusNativeControl.LaunchLiveWallpaper();
+                Task.Delay(600).ContinueWith(_ => OmniSyncBridge.RefreshLiveAppStatusesNow(forceUi: true));
+            };
             _btnToolYogurt.Click += (_, _) =>
             {
                 MyAsusNativeControl.LaunchYogurt();
@@ -1091,7 +1099,13 @@ namespace GHelper.Omni
                 bool fgcRun = MyAsusNativeControl.IsFigCraftRunning();
                 _btnToolFigCraft.Enabled = fgcInst;
                 _btnToolFigCraft.Activated = fgcRun;
-                _btnToolFigCraft.Text = fgcRun ? "FigCraft ● Aktif (MCP)" : (fgcInst ? "FigCraft UI Design (MCP)" : "FigCraft (N/A)");
+                _btnToolFigCraft.Text = fgcRun ? "FigCraft ● Aktif (MCP)" : (fgcInst ? "FigCraft UI (MCP)" : "FigCraft (N/A)");
+
+                bool lwInst = MyAsusNativeControl.FindLiveWallpaperUiExe() != null || MyAsusNativeControl.FindLiveWallpaperDaemonExe() != null;
+                bool lwRun = MyAsusNativeControl.IsLiveWallpaperRunning();
+                _btnToolLiveWallpaper.Enabled = lwInst;
+                _btnToolLiveWallpaper.Activated = lwRun;
+                _btnToolLiveWallpaper.Text = lwRun ? "Wallpaper ● Aktif" : (lwInst ? "Live Wallpaper" : "Wallpaper (N/A)");
 
                 bool yogInst = MyAsusNativeControl.FindYogurtExe() != null;
                 bool yogRun = MyAsusNativeControl.IsYogurtRunning();
@@ -1118,7 +1132,7 @@ namespace GHelper.Omni
                 _btnToolBottom.Enabled = btmInst;
                 _btnToolRclone.Enabled = rcInst;
 
-                _lblToolsInfo.Text = $"Terdeteksi: Concat {(cctInst ? "✓" : "✗")} · FigCraft {(fgcInst ? "✓" : "✗")} · Yogurt {(yogInst ? "✓" : "✗")} · SysInfo {(sysInst ? "✓" : "✗")} · DiskInfo {(cdiInst ? "✓" : "✗")} · Yazi {(yaziInst ? "✓" : "✗")} · btm {(btmInst ? "✓" : "✗")} · rclone {(rcInst ? "✓" : "✗")}";
+                _lblToolsInfo.Text = $"Terdeteksi: Concat {(cctInst ? "✓" : "✗")} · FigCraft {(fgcInst ? "✓" : "✗")} · Wallpaper {(lwInst ? "✓" : "✗")} · Yogurt {(yogInst ? "✓" : "✗")} · SysInfo {(sysInst ? "✓" : "✗")} · DiskInfo {(cdiInst ? "✓" : "✗")} · Yazi {(yaziInst ? "✓" : "✗")} · btm {(btmInst ? "✓" : "✗")} · rclone {(rcInst ? "✓" : "✗")}";
 
                 var snap = MyAsusNativeControl.BuildSnapshot();
 

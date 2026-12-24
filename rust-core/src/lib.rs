@@ -43,6 +43,7 @@ pub const FLAG_CRYSTAL_DISK: u32 = 1 << 3;
 pub const FLAG_CONCAT: u32 = 1 << 4;
 pub const FLAG_FIGCRAFT: u32 = 1 << 5;
 pub const FLAG_PC_MANAGER: u32 = 1 << 6;
+pub const FLAG_LIVE_WALLPAPER: u32 = 1 << 7;
 
 #[repr(C)]
 #[derive(Default)]
@@ -112,6 +113,7 @@ pub extern "C" fn gh_scan_tracked_apps() -> u32 {
                     "mspcmanager" | "mspcmanagerservice" | "mspcmanagercore" => {
                         mask |= FLAG_PC_MANAGER;
                     }
+                    "wallpaper_daemon" | "wallpaper_ui" => mask |= FLAG_LIVE_WALLPAPER,
                     _ => {}
                 }
                 if Process32NextW(snap, &mut entry).is_err() {
@@ -216,6 +218,8 @@ pub extern "C" fn gh_run_pc_boost(out: *mut GhBoostReport) -> i32 {
         "omni-assistant-rust",
         "omni assistant",
         "ai_studio_camera",
+        "wallpaper_daemon",
+        "wallpaper_ui",
         "mspcmanager",
         "mspcmanagercore",
         "mspcmanagerservice",

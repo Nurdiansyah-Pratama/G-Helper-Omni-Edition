@@ -1138,6 +1138,69 @@ namespace GHelper.Omni
             catch (Exception ex) { Logger.WriteLine("LaunchConcat: " + ex.Message); return false; }
         }
 
+        public static string? FindLiveWallpaperUiExe()
+        {
+            string local = Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData);
+            string profile = Environment.GetFolderPath(Environment.SpecialFolder.UserProfile);
+            string[] candidates =
+            {
+                Path.Combine(local, "Programs", "LiveWallpaper", "wallpaper_ui.exe"),
+                Path.Combine(profile, ".gemini", "antigravity", "scratch", "live-wallpaper", "target", "release", "wallpaper_ui.exe"),
+            };
+            return candidates.FirstOrDefault(File.Exists);
+        }
+
+        public static string? FindLiveWallpaperDaemonExe()
+        {
+            string local = Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData);
+            string profile = Environment.GetFolderPath(Environment.SpecialFolder.UserProfile);
+            string[] candidates =
+            {
+                Path.Combine(local, "Programs", "LiveWallpaper", "wallpaper_daemon.exe"),
+                Path.Combine(profile, ".gemini", "antigravity", "scratch", "live-wallpaper", "target", "release", "wallpaper_daemon.exe"),
+            };
+            return candidates.FirstOrDefault(File.Exists);
+        }
+
+        public static bool IsLiveWallpaperRunning()
+            => NativeRustCore.TryScanTrackedApps(out uint m)
+                ? (m & NativeRustCore.FlagLiveWallpaper) != 0
+                : IsProcessRunningAny("wallpaper_daemon", "wallpaper_ui");
+
+        public static bool LaunchLiveWallpaper()
+        {
+            if (FocusProcessWindowAny("wallpaper_ui"))
+            {
+                OmniSyncBridge.RefreshLiveAppStatusesNow(forceUi: true);
+                return true;
+            }
+            var exe = FindLiveWallpaperUiExe() ?? FindLiveWallpaperDaemonExe();
+            if (string.IsNullOrEmpty(exe)) return false;
+            try
+            {
+                var proc = Process.Start(new ProcessStartInfo(exe)
+                {
+                    WorkingDirectory = Path.GetDirectoryName(exe) ?? "",
+                    UseShellExecute = false,
+                });
+                if (proc != null)
+                {
+                    try
+                    {
+                        proc.EnableRaisingEvents = true;
+                        proc.Exited += (_, _) =>
+                        {
+                            try { proc.Dispose(); } catch { }
+                            Task.Delay(150).ContinueWith(_ => OmniSyncBridge.RefreshLiveAppStatusesNow(forceUi: true));
+                        };
+                    }
+                    catch { try { proc.Dispose(); } catch { } }
+                }
+                return true;
+            }
+            catch (Exception ex) { Logger.WriteLine("LaunchLiveWallpaper: " + ex.Message); return false; }
+        }
+
         public static string? FindFigCraftExe()
         {
             string local = Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData);

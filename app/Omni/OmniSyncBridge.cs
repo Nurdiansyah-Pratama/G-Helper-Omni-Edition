@@ -150,6 +150,7 @@ namespace GHelper.Omni
             if (MyAsusNativeControl.IsConcatRunning()) m |= NativeRustCore.FlagConcat;
             if (MyAsusNativeControl.IsFigCraftRunning()) m |= NativeRustCore.FlagFigCraft;
             if (MyAsusNativeControl.IsPcManagerRunning()) m |= NativeRustCore.FlagPcManager;
+            if (MyAsusNativeControl.IsLiveWallpaperRunning()) m |= NativeRustCore.FlagLiveWallpaper;
             return m;
         }
 
@@ -370,6 +371,10 @@ namespace GHelper.Omni
                         else if (body.Contains("open_yazi", StringComparison.OrdinalIgnoreCase))
                         {
                             MyAsusNativeControl.LaunchYazi();
+                        }
+                        else if (body.Contains("open_live_wallpaper", StringComparison.OrdinalIgnoreCase))
+                        {
+                            MyAsusNativeControl.LaunchLiveWallpaper();
                         }
                         respJson = "{\"ok\":true}";
                     }
